@@ -1,0 +1,68 @@
+"""Escolhe por onde a nota sai: API nacional ou provedor, conforme o município."""
+import random
+from abc import ABC, abstractmethod
+
+from .config import Config
+from .dps import id_dps, montar_dps, para_bytes
+from .modelos import Pedido
+
+# Municípios que emitem pelo padrão nacional. Preencher com a carteira real do escritório
+# (consulta: gov.br/nfse > Municípios aderentes). Exemplos abaixo são só para teste.
+MUNICIPIOS_NACIONAL: set[str] = {"5208707", "5201108"}
+
+
+class Emissor(ABC):
+    @abstractmethod
+    def emitir(self, p: Pedido) -> dict: ...
+
+
+class EmissorSimulado(Emissor):
+    """Não chama nenhuma API. Usado em demonstração e testes."""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+
+    def emitir(self, p: Pedido) -> dict:
+        xml = para_bytes(montar_dps(p, self.cfg.tp_amb)).decode()
+        base = id_dps(p)[3:]
+        chave = (base + "".join(random.choices("0123456789", k=50)))[:50]
+        return {"chave": chave, "xml": xml, "simulado": True}
+
+
+class EmissorNacional(Emissor):
+    def __init__(self, cfg: Config):
+        from .assinatura import assinar_dps, carregar_a1
+        from .sefin import ClienteSefin
+
+        self.cfg = cfg
+        self.chave_pem, self.cert_pem = carregar_a1(cfg.cert_caminho, cfg.cert_senha)
+        self._assinar = assinar_dps
+        self.cliente = ClienteSefin(cfg.url_sefin, self.chave_pem, self.cert_pem)
+
+    def emitir(self, p: Pedido) -> dict:
+        if self.cliente.dps_existe(id_dps(p)):
+            raise RuntimeError("DPS já enviada; consulte antes de reenviar.")
+        dps = self._assinar(montar_dps(p, self.cfg.tp_amb), self.chave_pem, self.cert_pem)
+        return self.cliente.emitir(para_bytes(dps))
+
+
+class EmissorProvedor(Emissor):
+    """Ponto de encaixe para Focus NFe ou PlugNotas nos municípios fora do padrão nacional.
+
+    Cada provedor tem API própria em JSON e ambiente de homologação. Implementar quando
+    soubermos quais municípios da carteira precisam disso.
+    """
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+
+    def emitir(self, p: Pedido) -> dict:
+        raise NotImplementedError(f"Provedor '{self.cfg.provedor_alternativo}' ainda não integrado")
+
+
+def escolher(p: Pedido, cfg: Config) -> Emissor:
+    if cfg.simulado:
+        return EmissorSimulado(cfg)
+    if p.prestador.municipio_ibge in MUNICIPIOS_NACIONAL:
+        return EmissorNacional(cfg)
+    return EmissorProvedor(cfg)

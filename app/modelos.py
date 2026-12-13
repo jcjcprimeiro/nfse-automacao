@@ -1,0 +1,45 @@
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
+from pydantic import BaseModel, Field
+
+
+class Status(str, Enum):
+    aguardando = "aguardando_aprovacao"
+    emitindo = "emitindo"
+    emitida = "emitida"
+    devolvida = "devolvida"
+    erro = "erro"
+
+
+class Prestador(BaseModel):
+    cnpj: str
+    razao_social: str
+    municipio_ibge: str  # código IBGE de 7 dígitos
+    regime: str = "simples_nacional"  # simples_nacional | presumido | real
+    inscricao_municipal: str | None = None
+
+
+class Servico(BaseModel):
+    codigo_trib_nacional: str  # cTribNac, 6 dígitos (ex.: 170101)
+    descricao: str
+    aliquota_iss: Decimal  # em %
+
+
+class Pedido(BaseModel):
+    id: int | None = None
+    prestador: Prestador
+    tomador_documento: str
+    tomador_nome: str
+    tomador_email: str | None = None
+    servico: Servico
+    valor: Decimal = Field(gt=0)
+    competencia: date
+    numero_dps: int | None = None
+    serie_dps: str = "00001"
+    status: Status = Status.aguardando
+    criado_em: datetime = Field(default_factory=datetime.now)
+    aprovado_por: str | None = None
+    chave_acesso: str | None = None
+    xml_nfse: str | None = None
+    motivo: str | None = None
