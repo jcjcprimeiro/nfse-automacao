@@ -32,6 +32,8 @@ class Pedido(BaseModel):
     tomador_documento: str
     tomador_nome: str
     tomador_email: str | None = None
+    origem: str = "web"  # web | whatsapp
+    telefone_whatsapp: str | None = None  # para devolver a nota pela conversa
     servico: Servico
     valor: Decimal = Field(gt=0)
     competencia: date

@@ -11,12 +11,29 @@ Protótipo visual: [`docs/prototipo.html`](docs/prototipo.html).
 
 ## Fluxo
 
-1. **Pedido** (`POST /pedidos`): formulário web hoje; WhatsApp Business depois.
+1. **Pedido**: pelo WhatsApp (`/whatsapp/webhook`) ou formulário web (`POST /pedidos`).
 2. **Aprovação** (`GET /fila`, `POST /pedidos/{id}/aprovar` ou `/devolver`).
 3. **Emissão**: `app/dps.py` monta a DPS, `app/assinatura.py` assina (XMLDSig sem prefixo),
    `app/sefin.py` compacta (GZip + Base64) e envia por mTLS para `POST /nfse`.
 4. **Entrega**: DANFSe em PDF gerado a partir do XML autorizado (a rota oficial de DANFSe foi
    suspensa; leiaute na NT 008). *A fazer.*
+
+## WhatsApp
+
+O cliente escreve "emitir nota" no WhatsApp do escritório e recebe um botão que abre um
+formulário nativo (WhatsApp Flows, definido em `app/whatsapp/flow_pedido_nota.json`, Flow JSON 7.3).
+As respostas chegam ao webhook como `nfm_reply` e viram um pedido na fila. Depois da aprovação,
+a nota volta pela conversa (XML agora; PDF quando o DANFSe estiver pronto).
+
+- O telefone identifica o cliente (`app/cadastro.py`). Número desconhecido vai para atendimento humano.
+- O webhook confere a assinatura `X-Hub-Signature-256` da Meta.
+- `app/whatsapp/canais.py` isola o fornecedor: `CloudAPI` (oficial da Meta, único com Flows),
+  `ZApi` e `Twilio` como alternativas (mandam o link do formulário web). A Z-API não é oficial,
+  então o número pode ser bloqueado. Use só como plano B.
+
+Para ativar: criar o app na Meta, ligar o número do escritório à Cloud API, publicar o Flow
+(colar o JSON no Flow Builder), apontar o webhook para `https://SEU-SERVIDOR/whatsapp/webhook`
+e preencher as variáveis `WHATSAPP_*` do `.env`.
 
 ## Roteamento por município
 

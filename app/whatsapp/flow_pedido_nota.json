@@ -1,0 +1,55 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "PEDIDO",
+      "title": "Pedido de nota fiscal",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "empresas": {
+          "type": "array",
+          "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}},
+          "__example__": [{"id": "12345678000190", "title": "Alfa Consultoria Empresarial"}]
+        },
+        "servicos": {
+          "type": "array",
+          "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}},
+          "__example__": [{"id": "170101", "title": "17.01 Assessoria ou consultoria"}]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "pedido",
+            "children": [
+              {"type": "Dropdown", "name": "empresa", "label": "Sua empresa", "required": true, "data-source": "${data.empresas}"},
+              {"type": "TextInput", "name": "tomador_documento", "label": "CNPJ ou CPF do tomador", "input-type": "number", "required": true, "helper-text": "Somente números"},
+              {"type": "TextInput", "name": "tomador_nome", "label": "Nome do tomador", "required": true},
+              {"type": "Dropdown", "name": "servico", "label": "Serviço", "required": true, "data-source": "${data.servicos}"},
+              {"type": "TextInput", "name": "valor", "label": "Valor (R$)", "input-type": "text", "required": true, "helper-text": "Exemplo: 1250,00"},
+              {"type": "TextArea", "name": "descricao", "label": "Descrição que vai na nota", "required": true, "max-length": 600},
+              {
+                "type": "Footer",
+                "label": "Enviar pedido",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "empresa": "${form.empresa}",
+                    "tomador_documento": "${form.tomador_documento}",
+                    "tomador_nome": "${form.tomador_nome}",
+                    "servico": "${form.servico}",
+                    "valor": "${form.valor}",
+                    "descricao": "${form.descricao}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
