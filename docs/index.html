@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emissão de NFS-e automatizada</title>
+<meta name="claude:search" content="Protótipo navegável de um sistema de emissão de nota fiscal de serviço (NFS-e) para escritório de contabilidade. O cliente pede a nota por uma conversa simulada no WhatsApp, com formulário ou atendimento automático, ou por formulário web, o escritório aprova numa fila e o sistema simula a emissão pela API da NFS-e Nacional, com DANFSe e XML. Interface clara em branco com linhas coloridas, no estilo de um painel de pedidos e aprovação.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#eef0f3);--mut:light-dark(#5b6170,#a3a9b6);--line:light-dark(#e3e5ea,#262b35);--panel:light-dark(#f6f7f9,#161a22);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+h1,h2,h3{line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px);font-weight:800}
+h2{font-size:26px;font-weight:800}
+h3{font-size:18px;font-weight:800}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{border-bottom:6px solid var(--blue);padding:28px 0 20px}
+header p{color:var(--mut);max-width:68ch;margin:10px 0 0}
+.metro{display:flex;align-items:center;gap:0;margin:22px 0 0;flex-wrap:wrap}
+.metro button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 14px 10px 0;min-height:44px;font-weight:600;color:var(--mut)}
+.metro button:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:6px}
+.metro .dot{width:22px;height:22px;border-radius:50%;border:5px solid var(--c);background:var(--bg);flex:none}
+.metro button[aria-current=true]{color:var(--ink)}
+.metro button[aria-current=true] .dot{background:var(--c)}
+.metro .bar{width:40px;height:6px;background:var(--line);margin-right:14px}
+main{padding:28px 0 60px}
+section[hidden]{display:none}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:28px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border-radius:14px;padding:22px}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+input,select,textarea{width:100%;font:16px Figtree,system-ui,sans-serif;padding:11px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 14px}
+.btn{font:600 16px Figtree,system-ui,sans-serif;border:0;border-radius:10px;padding:12px 18px;min-height:44px;cursor:pointer;background:var(--blue);color:#fff}
+.btn.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.btn.ok{background:var(--green)}
+.btn:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.note{font-size:13px;color:var(--mut)}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--line)}
+.pill.nac{background:var(--blue);color:#fff}.pill.prov{background:var(--amber);color:#111}
+.pill.wait{background:var(--amber);color:#111}.pill.done{background:var(--green);color:#fff}.pill.rej{background:var(--red);color:#fff}
+.sum{display:grid;grid-template-columns:1fr auto;gap:6px 14px;margin-top:10px}
+.sum b{text-align:right}
+.sum .tot{border-top:2px solid var(--line);padding-top:8px;font-size:18px}
+.queue{display:grid;gap:14px}
+.item{border:2px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:8px}
+.item.sel{border-color:var(--blue)}
+.item .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+.steps{list-style:none;padding:0;margin:16px 0 0;position:relative}
+.steps li{position:relative;padding:0 0 18px 38px;color:var(--mut)}
+.steps li::before{content:"";position:absolute;left:5px;top:4px;width:16px;height:16px;border-radius:50%;border:4px solid var(--line);background:var(--bg)}
+.steps li::after{content:"";position:absolute;left:14px;top:26px;bottom:0;width:4px;background:var(--line)}
+.steps li:last-child::after{display:none}
+.steps li.on{color:var(--ink)}
+.steps li.on::before{border-color:var(--green);background:var(--green)}
+.steps li.on::after{background:var(--green)}
+.steps li.run::before{border-color:var(--amber)}
+.steps small{display:block;font-size:13px;color:var(--mut)}
+.danfse{background:#fff;color:#111;border:2px solid #111;border-radius:6px;padding:18px;font-size:14px}
+.danfse .hd{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap}
+.danfse dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 16px;margin:0}
+.danfse dt{font-size:13px;color:#555}.danfse dd{margin:0;font-weight:600}
+.qr{width:84px;height:84px;flex:none}
+pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:13px;max-height:360px}
+.empty{color:var(--mut);padding:30px;text-align:center;border:2px dashed var(--line);border-radius:14px}
+.line{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0}
+.stop{padding:18px 18px 18px 0;border-top:6px solid var(--c)}
+.stop h3{margin-bottom:6px}
+.stop p{margin:0;color:var(--mut);font-size:15px}
+.flag{border-left:6px solid var(--red);padding:12px 16px;background:var(--panel);border-radius:0 10px 10px 0;margin-top:22px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.phone{max-width:390px;width:100%;height:680px;border:10px solid #111;border-radius:38px;overflow:hidden;display:flex;flex-direction:column;position:relative;background:light-dark(#efeae2,#0b141a);margin-inline:auto}
+.ph-top{background:#0b6b5c;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center}
+.ph-top .av{width:38px;height:38px;border-radius:50%;background:#fff;color:#0b6b5c;display:grid;place-items:center;font-weight:800;flex:none}
+.ph-top small{display:block;opacity:.85;font-size:13px}
+.chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:84%;padding:8px 11px;border-radius:10px;font-size:15px;line-height:1.4;box-shadow:0 1px 0 rgba(0,0,0,.08);background:light-dark(#fff,#202c33);color:var(--ink)}
+.msg.me{align-self:flex-end;background:light-dark(#d9fdd3,#144d37)}
+.msg time{display:block;text-align:right;font-size:13px;color:var(--mut);margin-top:2px}
+.msg .wbtn{display:block;width:100%;margin-top:8px;border:0;border-top:1px solid var(--line);background:none;color:#0a7cff;font:600 15px Figtree,system-ui,sans-serif;padding:10px 0 2px;min-height:44px;cursor:pointer}
+.doc{display:flex;gap:10px;align-items:center;background:light-dark(#f3f5f7,#1a252c);border-radius:8px;padding:10px;margin-top:4px}
+.doc i{font-style:normal;font-weight:800;font-size:13px;color:#fff;background:var(--c);border-radius:4px;padding:6px 5px;flex:none}
+.ph-in{display:flex;gap:8px;padding:10px;background:light-dark(#f0f2f5,#1f2c33)}
+.ph-in input{border-radius:22px;border:0}
+.ph-in button{border-radius:50%;width:44px;min-width:44px;padding:0;background:#0b6b5c}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.chips button{font:600 13px Figtree,system-ui,sans-serif;border:2px solid #0b6b5c;color:light-dark(#0b6b5c,#7fd3c3);background:var(--bg);border-radius:99px;padding:6px 12px;min-height:36px;cursor:pointer}
+.sheet{position:absolute;inset:60px 0 0;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.25);display:flex;flex-direction:column}
+.sheet[hidden]{display:none}
+.sheet .sh{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.sheet .sb{flex:1;overflow-y:auto;padding:0 16px 16px}
+.sheet .sf{padding:12px 16px;border-top:1px solid var(--line)}
+.sheet .sf .btn{width:100%;background:#0b6b5c}
+.x{all:unset;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;font-size:22px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}
+.modes button{all:unset;cursor:pointer;border:3px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:2px;min-height:44px}
+.modes button span{color:var(--mut);font-size:15px}
+.modes button[aria-selected=true]{border-color:var(--red)}
+.modes button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;font-size:15px;margin-top:14px}
+.cmp b{font-size:13px;color:var(--mut)}
+.switch{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+.switch a{padding:8px 14px;border-radius:99px;border:2px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+.switch a[aria-current=true]{border-color:var(--red);background:var(--red);color:#fff}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Pedido de nota fiscal, aprovado e emitido sem abrir o portal</h1>
+  <p>O cliente pede a NFS-e pelo WhatsApp ou por formulário. O escritório confere e aprova com um clique. O sistema monta a DPS, assina com o certificado A1 e envia para a API da NFS-e Nacional, em ambiente de teste.</p>
+  <nav class="metro" aria-label="Etapas">
+    <button data-v="whatsapp" style="--c:var(--red)"><span class="dot"></span>1. Cliente pede</button><span class="bar"></span>
+    <button data-v="aprovacao" style="--c:var(--amber)"><span class="dot"></span>2. Escritório aprova <span class="pill wait" id="qn">0</span></button><span class="bar"></span>
+    <button data-v="nota" style="--c:var(--green)"><span class="dot"></span>3. Nota emitida</button><span class="bar"></span>
+    <button data-v="fluxo" style="--c:var(--blue)"><span class="dot"></span>Como funciona</button>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<p class="note">Protótipo com dados simulados: nenhuma nota é emitida de verdade e nada é enviado à Receita ou à prefeitura.</p>
+
+<section id="v-whatsapp" hidden>
+  <div class="modes" id="modes" role="tablist" aria-label="Como o WhatsApp atende">
+    <button role="tab" data-m="form" aria-selected="true"><b>Opção A</b><span>Formulário dentro da conversa</span></button>
+    <button role="tab" data-m="chat" aria-selected="false"><b>Opção B</b><span>Atendimento automático por conversa</span></button>
+  </div>
+  <div class="switch"><a href="#whatsapp" aria-current="true">Pelo WhatsApp</a><a href="#pedido" aria-current="false">Pelo formulário web</a></div>
+  <div class="grid">
+    <div class="phone" aria-label="Simulação da conversa no WhatsApp">
+      <div class="ph-top"><span class="av">EC</span><div><b>Excelência Contábil</b><small>Conta comercial</small></div></div>
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <div class="chips" id="chips"></div>
+      <form class="ph-in" id="wf"><input id="wi" placeholder="Mensagem" aria-label="Mensagem" autocomplete="off"><button class="btn" aria-label="Enviar">➤</button></form>
+      <div class="sheet" id="sheet" hidden role="dialog" aria-label="Formulário de pedido de nota">
+        <div class="sh"><b>Pedido de nota fiscal</b><button class="x" id="shx" aria-label="Fechar">×</button></div>
+        <form id="ff" style="display:contents">
+        <div class="sb">
+          <label for="fpr">Sua empresa</label><select id="fpr"></select>
+          <label for="fdoc">CNPJ ou CPF do tomador</label><input id="fdoc" required inputmode="numeric" value="08.765.432/0001-55">
+          <label for="fnome">Nome do tomador</label><input id="fnome" required value="Padaria Pão Dourado Ltda">
+          <label for="fsv">Serviço</label><select id="fsv"></select>
+          <label for="fvl">Valor (R$)</label><input id="fvl" required inputmode="decimal" value="1.250,00">
+          <label for="fds">Descrição</label><textarea id="fds" rows="2" required>Assessoria administrativa, dezembro/2026.</textarea>
+        </div>
+        <div class="sf"><button class="btn">Enviar pedido</button></div>
+        </form>
+      </div>
+    </div>
+    <aside class="card" id="waside"></aside>
+  </div>
+</section>
+
+<section id="v-pedido">
+  <div class="switch"><a href="#whatsapp" aria-current="false">Pelo WhatsApp</a><a href="#pedido" aria-current="true">Pelo formulário web</a></div>
+  <div class="grid">
+    <form class="card" id="f">
+      <h2>Nova solicitação de nota</h2>
+      <label for="pr">Sua empresa (prestador)</label>
+      <select id="pr"></select>
+      <div class="row">
+        <div><label for="tdoc">CNPJ ou CPF do tomador</label><input id="tdoc" required inputmode="numeric" value="45.987.321/0001-08"></div>
+        <div><label for="tnome">Nome do tomador</label><input id="tnome" required value="Clínica Vida Plena Ltda"></div>
+      </div>
+      <label for="sv">Serviço prestado</label>
+      <select id="sv"></select>
+      <label for="ds">Descrição que vai na nota</label>
+      <textarea id="ds" rows="3" required>Consultoria em gestão administrativa referente a novembro/2026.</textarea>
+      <div class="row">
+        <div><label for="vl">Valor do serviço (R$)</label><input id="vl" required inputmode="decimal" value="4.800,00"></div>
+        <div><label for="dt">Data de competência</label><input id="dt" type="date"></div>
+      </div>
+      <label for="em">E-mail para receber a nota</label>
+      <input id="em" type="email" value="financeiro@vidaplena.exemplo">
+      <div class="btns"><button class="btn" type="submit">Enviar para o escritório</button></div>
+    </form>
+    <aside class="card" aria-live="polite">
+      <h3>Prévia da nota</h3>
+      <div id="rota" style="margin-top:10px"></div>
+      <div class="sum" id="calc"></div>
+      <p class="note" style="margin-top:14px">IBS e CBS aparecem como destaque informativo, nas alíquotas de teste de 2026 (CBS 0,9% e IBS 0,1%). Em 2027 a CBS passa a ser cobrada de fato e o cálculo muda conforme o regime do cliente.</p>
+    </aside>
+  </div>
+</section>
+
+<section id="v-aprovacao" hidden>
+  <div class="grid">
+    <div><h2 style="margin-bottom:16px">Fila do escritório</h2><div class="queue" id="q"></div></div>
+    <div class="card" id="det"><div class="empty">Escolha um pedido para ver os detalhes.</div></div>
+  </div>
+</section>
+
+<section id="v-nota" hidden>
+  <div id="nota"></div>
+</section>
+
+<section id="v-fluxo" hidden>
+  <h2>O caminho de cada nota</h2>
+  <div class="line" style="margin-top:20px" id="line"></div>
+  <div class="flag"><b>O que fica de fora de propósito.</b> O sistema não entra no Gov.br com a senha do cliente. A emissão usa o certificado digital A1 da empresa, guardado com criptografia, ou uma procuração eletrônica. As senhas que hoje estão em planilha deixam de ser necessárias para emitir nota.</div>
+  <h2 style="margin-top:36px">Próximos passos para virar produção</h2>
+  <div class="line" style="margin-top:20px" id="next"></div>
+</section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+
+const PREST=[
+ {id:1,nome:'Alfa Consultoria Empresarial Ltda',cnpj:'12.345.678/0001-90',mun:'Goiânia/GO',ibge:'5208707',nac:true,regime:'Simples Nacional'},
+ {id:2,nome:'Beta Engenharia e Projetos Ltda',cnpj:'23.456.789/0001-01',mun:'Anápolis/GO',ibge:'5201108',nac:true,regime:'Lucro Presumido'},
+ {id:3,nome:'Gama Tecnologia ME',cnpj:'34.567.890/0001-12',mun:'São Paulo/SP',ibge:'3550308',nac:false,regime:'Simples Nacional'}
+];
+const SERV=[
+ {c:'17.01',n:'Assessoria ou consultoria de qualquer natureza',iss:2},
+ {c:'07.01',n:'Engenharia, arquitetura e congêneres',iss:3},
+ {c:'01.07',n:'Suporte técnico em informática',iss:2},
+ {c:'04.03',n:'Clínicas, laboratórios e congêneres',iss:3}
+];
+const STEPS=[
+ ['Pedido conferido','Funcionário do escritório aprovou'],
+ ['DPS montada','XML no leiaute nacional, com grupo IBS/CBS'],
+ ['Assinada com certificado A1','XMLDSig do prestador'],
+ ['Enviada à Sefin Nacional','Produção restrita, conexão mTLS'],
+ ['NFS-e autorizada','Chave de acesso devolvida'],
+ ['Entregue ao cliente','DANFSe em PDF e XML por e-mail']
+];
+let pedidos=[
+ {id:101,p:0,tdoc:'08.765.432/0001-55',tnome:'Supermercado Bom Preço Ltda',s:0,ds:'Consultoria tributária, revisão de enquadramento, outubro/2026.',vl:3200,dt:'2026-12-10',em:'contas@bompreco.exemplo',st:'wait',at:'12/12 09:14'},
+ {id:102,p:2,tdoc:'123.456.789-09',tnome:'Mariana Souza Lima',s:2,ds:'Manutenção do sistema de agendamento, dezembro/2026.',vl:950,dt:'2026-12-11',em:'mariana@exemplo.com',st:'wait',at:'12/12 15:40'}
+];
+let sel=null,ultima=null,seq=103;
+
+const calc=(vl,s)=>{const iss=vl*SERV[s].iss/100,cbs=vl*.009,ibs=vl*.001;return{iss,cbs,ibs,liq:vl}};
+const parseV=v=>Number(String(v).replace(/\./g,'').replace(',','.'))||0;
+
+$('#pr').innerHTML=PREST.map((p,i)=>`<option value="${i}">${esc(p.nome)} (${esc(p.mun)})</option>`).join('');
+$('#sv').innerHTML=SERV.map((s,i)=>`<option value="${i}">${s.c} ${esc(s.n)}</option>`).join('');
+$('#dt').value=today();
+
+const rota=p=>p.nac?'<span class="pill nac">Emissor Nacional (API Sefin)</span>':'<span class="pill prov">Prefeitura própria: via provedor</span>';
+function preview(){
+ const p=PREST[$('#pr').value],s=+$('#sv').value,vl=parseV($('#vl').value),c=calc(vl,s);
+ $('#rota').innerHTML=rota(p)+`<p class="note" style="margin:8px 0 0">${esc(p.mun)}: ${p.nac?'município no padrão nacional, emissão direta pela API.':'município fora do padrão nacional, a nota sai pela API de um provedor (Focus NFe ou PlugNotas).'}</p>`;
+ $('#calc').innerHTML=`<span>Valor do serviço</span><b>${brl(vl)}</b><span>ISS (${SERV[s].iss}%)${p.regime==='Simples Nacional'?' no DAS':''}</span><b>${brl(c.iss)}</b><span>CBS destacada (0,9%)</span><b>${brl(c.cbs)}</b><span>IBS destacado (0,1%)</span><b>${brl(c.ibs)}</b><span class="tot">Valor líquido</span><b class="tot">${brl(c.liq)}</b>`;
+}
+['pr','sv','vl'].forEach(id=>$('#'+id).addEventListener('input',preview));
+preview();
+
+$('#f').addEventListener('submit',e=>{
+ e.preventDefault();
+ const d=new Date();
+ pedidos.unshift({id:seq++,p:+$('#pr').value,tdoc:$('#tdoc').value,tnome:$('#tnome').value,s:+$('#sv').value,ds:$('#ds').value,vl:parseV($('#vl').value),dt:$('#dt').value,em:$('#em').value,o:'web',st:'wait',at:String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')});
+ sel=pedidos[0].id;renderQ();go('aprovacao');
+});
+
+const stLbl={wait:['wait','Aguardando aprovação'],run:['wait','Emitindo'],done:['done','Emitida'],rej:['rej','Devolvida']};
+function renderQ(){
+ $('#qn').textContent=pedidos.filter(x=>x.st==='wait').length;
+ $('#q').innerHTML=pedidos.length?pedidos.map(x=>{const p=PREST[x.p],[k,l]=stLbl[x.st];return `<button class="item${x.id===sel?' sel':''}" data-id="${x.id}" style="all:unset;cursor:pointer;display:grid;gap:8px;border:2px solid ${x.id===sel?'var(--blue)':'var(--line)'};border-radius:14px;padding:18px"><span class="top"><b>Pedido ${x.id} · ${brl(x.vl)}</b><span class="pill ${k}">${l}</span></span><span>${esc(p.nome)} para ${esc(x.tnome)}</span><span class="note">${x.o==='wa'?'WhatsApp':'Formulário'} · recebido ${esc(x.at)} · ${rota(p)}</span></button>`}).join(''):'<div class="empty">Nenhum pedido na fila.</div>';
+ renderDet();
+}
+function renderDet(){
+ const x=pedidos.find(y=>y.id===sel);
+ if(!x){$('#det').innerHTML='<div class="empty">Escolha um pedido para ver os detalhes.</div>';return}
+ const p=PREST[x.p],s=SERV[x.s],c=calc(x.vl,x.s);
+ $('#det').innerHTML=`<h3>Pedido ${x.id}</h3>
+ <div class="sum"><span>Prestador</span><b>${esc(p.nome)}</b><span>Regime</span><b>${esc(p.regime)}</b><span>Tomador</span><b>${esc(x.tnome)}<br><span class="note">${esc(x.tdoc)}</span></b><span>Serviço</span><b>${s.c}</b><span>Valor</span><b>${brl(x.vl)}</b><span>ISS ${s.iss}%</span><b>${brl(c.iss)}</b><span>CBS / IBS</span><b>${brl(c.cbs)} / ${brl(c.ibs)}</b></div>
+ <p style="margin:12px 0 0">${esc(x.ds)}</p>
+ ${x.st==='wait'?`<div class="btns"><button class="btn ok" id="ap">Aprovar e emitir</button><button class="btn alt" id="rj">Devolver ao cliente</button></div>`:''}
+ ${x.st==='rej'?`<p class="note">Devolvido com o pedido de corrigir os dados do tomador.</p>`:''}
+ <ol class="steps" id="st">${STEPS.map((t,i)=>`<li class="${x.st==='done'||i<(x.k||0)?'on':''}${x.st==='run'&&i===(x.k||0)?' run':''}">${t[0]}<small>${t[1]}</small></li>`).join('')}</ol>
+ ${x.st==='done'?`<div class="btns"><button class="btn" id="vn">Ver a nota emitida</button></div>`:''}`;
+ $('#ap')?.addEventListener('click',()=>emitir(x));
+ $('#rj')?.addEventListener('click',()=>{x.st='rej';renderQ()});
+ $('#vn')?.addEventListener('click',()=>{ultima=x;renderNota();go('nota')});
+}
+$('#q').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b){sel=+b.dataset.id;renderQ()}});
+
+function emitir(x){
+ x.st='run';x.k=1;renderQ();
+ const fast=matchMedia('(prefers-reduced-motion:reduce)').matches;
+ const t=setInterval(()=>{
+  x.k++;
+  if(x.k>=STEPS.length){clearInterval(t);x.st='done';x.num=String(Math.floor(Math.random()*900)+100);x.chave=chave(x);x.em_at=new Date().toLocaleString('pt-BR');if(x.o==='wa')waEmitida(x)}
+  if(sel===x.id)renderQ();else $('#qn').textContent=pedidos.filter(y=>y.st==='wait').length;
+ },fast?60:700);
+}
+function chave(x){const p=PREST[x.p];let r=p.ibge+'2'+p.cnpj.replace(/\D/g,'')+'26';while(r.length<50)r+=Math.floor(Math.random()*10);return r}
+
+function xml(x){
+ const p=PREST[x.p],s=SERV[x.s],c=calc(x.vl,x.s),f=n=>n.toFixed(2);
+ return `<?xml version="1.0" encoding="UTF-8"?>
+<DPS versao="1.01" xmlns="http://www.sped.fazenda.gov.br/nfse">
+  <infDPS Id="DPS${p.ibge}2${p.cnpj.replace(/\D/g,'')}00001${String(x.id).padStart(15,'0')}">
+    <tpAmb>2</tpAmb><!-- 2 = produção restrita (teste) -->
+    <dhEmi>${x.dt}T10:00:00-03:00</dhEmi>
+    <serie>00001</serie><nDPS>${x.id}</nDPS>
+    <dCompet>${x.dt}</dCompet>
+    <cLocEmi>${p.ibge}</cLocEmi>
+    <prest><CNPJ>${p.cnpj.replace(/\D/g,'')}</CNPJ></prest>
+    <toma><${x.tdoc.replace(/\D/g,'').length>11?'CNPJ':'CPF'}>${x.tdoc.replace(/\D/g,'')}</${x.tdoc.replace(/\D/g,'').length>11?'CNPJ':'CPF'}><xNome>${esc(x.tnome)}</xNome></toma>
+    <serv>
+      <locPrest><cLocPrestacao>${p.ibge}</cLocPrestacao></locPrest>
+      <cServ><cTribNac>${s.c.replace('.','')}01</cTribNac><xDescServ>${esc(x.ds)}</xDescServ></cServ>
+    </serv>
+    <valores>
+      <vServPrest><vServ>${f(x.vl)}</vServ></vServPrest>
+      <trib><tribMun><tribISSQN>1</tribISSQN><pAliq>${f(s.iss)}</pAliq></tribMun></trib>
+    </valores>
+    <IBSCBS><!-- destaque informativo, alíquotas de teste 2026 -->
+      <vBC>${f(x.vl)}</vBC><pCBS>0.90</pCBS><vCBS>${f(c.cbs)}</vCBS><pIBS>0.10</pIBS><vIBS>${f(c.ibs)}</vIBS>
+    </IBSCBS>
+  </infDPS>
+  <Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><!-- assinatura A1 simulada --></Signature>
+</DPS>`;
+}
+function qr(seed){let s='',r=0;for(const ch of seed)r=(r*31+ch.charCodeAt(0))>>>0;const fp=(x,y)=>{for(const[ox,oy]of[[0,0],[14,0],[0,14]]){const a=x-ox,b=y-oy;if(a>=0&&a<7&&b>=0&&b<7)return(a===0||a===6||b===0||b===6||(a>1&&a<5&&b>1&&b<5))?1:0}return -1};for(let y=0;y<21;y++)for(let x=0;x<21;x++){r=(r*1103515245+12345)>>>0;let on=fp(x,y);if(on<0)on=(r>>16)&1;if(on)s+=`<rect x="${x}" y="${y}" width="1" height="1"/>`}return `<svg class="qr" viewBox="-1 -1 23 23" role="img" aria-label="QR Code de consulta (simulado)"><rect x="-1" y="-1" width="23" height="23" fill="#fff"/><g fill="#111">${s}</g></svg>`}
+
+function renderNota(){
+ const x=ultima;
+ if(!x){$('#nota').innerHTML='<div class="empty">Nenhuma nota emitida ainda. Aprove um pedido na fila do escritório.</div>';return}
+ const p=PREST[x.p],s=SERV[x.s],c=calc(x.vl,x.s);
+ $('#nota').innerHTML=`<div class="grid">
+ <div><h2 style="margin-bottom:6px">NFS-e ${x.num} autorizada</h2><p class="note" style="margin:0 0 16px">Enviada para ${esc(x.em)} com o PDF e o XML · ${esc(x.em_at)}</p>
+ <div class="danfse"><div class="hd"><div><b style="font-size:17px">DANFSe</b><br>Documento Auxiliar da NFS-e<br><b>Nº ${x.num}</b> · emitida em ${esc(x.em_at)}<br><span style="color:#c8371e;font-weight:800">SEM VALOR FISCAL · AMBIENTE DE TESTE</span></div>${qr(x.chave)}</div>
+ <dl><dt>Chave de acesso</dt><dd style="grid-column:1/-1;margin-top:-8px"><code>${x.chave}</code></dd>
+ <div><dt>Prestador</dt><dd>${esc(p.nome)}<br>${esc(p.cnpj)}</dd></div><div><dt>Tomador</dt><dd>${esc(x.tnome)}<br>${esc(x.tdoc)}</dd></div>
+ <div><dt>Município</dt><dd>${esc(p.mun)}</dd></div><div><dt>Serviço</dt><dd>${s.c} ${esc(s.n)}</dd></div>
+ <div style="grid-column:1/-1"><dt>Discriminação</dt><dd>${esc(x.ds)}</dd></div>
+ <div><dt>Valor do serviço</dt><dd>${brl(x.vl)}</dd></div><div><dt>ISS ${s.iss}%</dt><dd>${brl(c.iss)}</dd></div>
+ <div><dt>CBS 0,9%</dt><dd>${brl(c.cbs)}</dd></div><div><dt>IBS 0,1%</dt><dd>${brl(c.ibs)}</dd></div></dl></div></div>
+ <div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px"><h3>XML da DPS enviada</h3><button class="btn alt" id="cp">Copiar XML</button></div><pre><code id="xm"></code></pre>
+ <p class="note">Leiaute simplificado para demonstração. O sistema real segue o XSD oficial vigente (DPS 1.01 em produção; 1.02 já na homologação).</p></div></div>`;
+ $('#xm').textContent=xml(x);
+ $('#cp').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(xml(x));e.target.textContent='Copiado'}catch{e.target.textContent='Selecione e copie'}});
+}
+
+$('#line').innerHTML=[
+ ['var(--red)','Pedido','Pelo WhatsApp do escritório (formulário nativo dentro da conversa) ou por formulário web.'],
+ ['var(--amber)','Conferência','Validação automática de CNPJ, código de serviço e alíquota. Um funcionário aprova com um clique.'],
+ ['var(--blue)','Emissão','DPS montada, assinada com o A1 e enviada à Sefin Nacional. Municípios fora do padrão vão por provedor.'],
+ ['var(--green)','Entrega','PDF do DANFSe gerado a partir do XML autorizado e enviado ao cliente por e-mail ou WhatsApp.']
+].map(([c,h,t])=>`<div class="stop" style="--c:${c}"><h3>${h}</h3><p>${t}</p></div>`).join('');
+$('#next').innerHTML=[
+ ['var(--red)','Lista de municípios','Saber onde estão os clientes define o que sai direto pela API nacional e o que precisa de provedor.'],
+ ['var(--amber)','Certificados A1','Coletar os A1 (ou procuração eletrônica) de cada empresa e guardar com criptografia.'],
+ ['var(--blue)','Teste em produção restrita','Emitir notas de teste com um cliente piloto, sem valor fiscal.'],
+ ['var(--green)','Número de WhatsApp','Ativar a conta comercial do escritório na API oficial do WhatsApp (Meta) e cadastrar o telefone de cada cliente.']
+].map(([c,h,t])=>`<div class="stop" style="--c:${c}"><h3>${h}</h3><p>${t}</p></div>`).join('');
+
+const hm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+let chat=[];
+const P0=0;
+let waMode='form',cv=null;
+function waInit(){cv=null;chat=[{me:0,t:waMode==='chat'?'Olá! Aqui é o atendimento automático da Excelência Contábil. Para pedir uma nota, escreva emitir nota. Se quiser, já mande tudo numa mensagem, por exemplo: emitir nota de R$ 1.500 para 08.765.432/0001-55, consultoria de dezembro.':'Olá! Aqui é o atendimento da Excelência Contábil. Para pedir uma nota fiscal de serviço, escreva emitir nota.',h:hm()}];waRender();waAside()}
+const TOMADORES={'08765432000155':'Supermercado Bom Preço Ltda','45987321000108':'Clínica Vida Plena Ltda'};
+function extrair(t){
+ const r={},doc=t.match(/\b(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/);
+ if(doc)r.tdoc=doc[1];
+ const v=t.match(/R\$\s*([\d.]+(?:,\d{1,2})?)/i)||t.match(/\b([\d.]+(?:,\d{1,2})?)\s*reais/i);
+ if(v)r.vl=parseV(v[1]);
+ const sv=SERV.findIndex(x=>new RegExp(x.n.split(' ')[0].slice(0,6),'i').test(t)||(/consult/i.test(t)&&x.c==='17.01'));
+ if(sv>=0)r.s=sv;
+ const ds=t.match(/,\s*([^,]{8,})$/);if(ds&&!/\d{2}\.\d{3}/.test(ds[1]))r.ds=ds[1].trim();
+ return r;
+}
+function pergunta(){
+ const d=cv.d;
+ if(d.tdoc==null){cv.step='tdoc';cv.chips=['08.765.432/0001-55','cancelar'];return waBot({t:'Para quem é a nota? Mande o CNPJ ou CPF do tomador.'})}
+ if(d.tnome==null){const n=TOMADORES[d.tdoc.replace(/\D/g,'')];if(n){d.tnome=n;waBot({html:`Encontrei no cadastro: <b>${esc(n)}</b>.`},400);return pergunta()}cv.step='tnome';cv.chips=['cancelar'];return waBot({t:'Não achei esse tomador no cadastro. Qual é o nome ou a razão social?'})}
+ if(d.s==null){cv.step='s';cv.chips=SERV.map((x,i)=>String(i+1));return waBot({html:'Qual serviço? Responda com o número:<br>'+SERV.map((x,i)=>`${i+1}. ${esc(x.n)}`).join('<br>')},700)}
+ if(!d.vl){cv.step='vl';cv.chips=['1.500,00','cancelar'];return waBot({t:'Qual é o valor da nota?'},700)}
+ if(!d.ds){cv.step='ds';cv.chips=['usar descrição padrão'];return waBot({t:'O que deve aparecer na descrição da nota?'},700)}
+ cv.step='ok';cv.chips=['Confirmar','Corrigir'];
+ const p=PREST[0],c=calc(d.vl,d.s);
+ waBot({html:`Confira o pedido:<br><b>${esc(p.nome)}</b> para <b>${esc(d.tnome)}</b> (${esc(d.tdoc)})<br>${SERV[d.s].c} ${esc(SERV[d.s].n)}<br>Valor ${brl(d.vl)} · ISS ${brl(c.iss)}<br>${esc(d.ds)}`,btns:['Confirmar','Corrigir']},800);
+}
+function conversa(t){
+ if(/cancelar/i.test(t)){cv=null;return waBot({t:'Pedido cancelado. Quando quiser, escreva emitir nota.'})}
+ if(!cv){
+  if(/atendente|humano|falar/i.test(t))return waBot({t:'Vou chamar alguém da equipe. Nosso horário é de segunda a sexta, das 8h às 18h.'});
+  if(!/emitir|nota|nf/i.test(t))return waBot({t:'Não entendi. Escreva emitir nota para pedir uma nota fiscal, ou falar com atendente.'});
+  cv={d:extrair(t)};const n=Object.keys(cv.d).length;
+  waBot({html:n?`Certo! Já anotei ${n} ${n>1?'informações':'informação'} da sua mensagem. Vou emitir pela <b>${esc(PREST[0].nome)}</b>.`:`Certo! Vou emitir pela <b>${esc(PREST[0].nome)}</b>. São poucas perguntas.`},400);
+  return pergunta();
+ }
+ const d=cv.d;
+ if(cv.step==='tdoc'){const x=t.replace(/\D/g,'');if(x.length!==11&&x.length!==14)return waBot({t:'Esse número não parece um CNPJ (14 dígitos) nem um CPF (11 dígitos). Pode mandar de novo?'});d.tdoc=t.trim()}
+ else if(cv.step==='tnome')d.tnome=t.trim();
+ else if(cv.step==='s'){const i=parseInt(t)-1;if(!(i>=0&&i<SERV.length))return waBot({t:'Responda com o número do serviço, de 1 a '+SERV.length+'.'});d.s=i}
+ else if(cv.step==='vl'){const v=parseV(t.replace(/[^\d.,]/g,''));if(!(v>0))return waBot({t:'Não entendi o valor. Mande só o número, por exemplo 1.500,00.'});d.vl=v}
+ else if(cv.step==='ds')d.ds=/padr/i.test(t)?SERV[d.s].n+' referente a '+new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'.':t.trim();
+ else if(cv.step==='ok'){
+  if(/corrig/i.test(t)){cv={d:{}};return pergunta()}
+  if(!/confirm|sim|ok/i.test(t))return waBot({t:'Responda Confirmar ou Corrigir.'});
+  const dd=new Date(),x={id:seq++,p:0,tdoc:d.tdoc,tnome:d.tnome,s:d.s,ds:d.ds,vl:d.vl,dt:today(),em:'enviado pelo WhatsApp',o:'wa',st:'wait',at:String(dd.getDate()).padStart(2,'0')+'/'+String(dd.getMonth()+1).padStart(2,'0')+' '+hm()};
+  pedidos.unshift(x);sel=x.id;renderQ();cv=null;
+  waBot({html:`Pedido nº <b>${x.id}</b> enviado ao escritório. A nota chega aqui mesmo.`},500);
+  return waBot({html:`<i>Para testar, aprove o pedido em <a href="#aprovacao">2. Escritório aprova</a>.</i>`},1000);
+ }
+ pergunta();
+}
+function waAside(){
+ const A=waMode==='form';
+ $('#waside').innerHTML=`<h3>${A?'Opção A: formulário dentro da conversa':'Opção B: atendimento automático por conversa'}</h3>
+ <ol class="steps" style="margin-top:14px">${(A?[
+  ['O cliente escreve "emitir nota"','O número do escritório responde na hora, a qualquer hora'],
+  ['Recebe um botão que abre um formulário','Formulário nativo do WhatsApp (WhatsApp Flows), sem sair da conversa'],
+  ['O pedido cai na fila do escritório','Um funcionário confere e aprova com um clique'],
+  ['A nota volta pela conversa','PDF do DANFSe e XML enviados como documentos']]:[
+  ['O cliente escreve como já faz hoje','Pode mandar tudo numa mensagem; o robô aproveita o que entendeu'],
+  ['O robô pergunta só o que falta','Tomador, serviço, valor e descrição, um de cada vez, com botões de resposta'],
+  ['Confirmação antes de enviar','O cliente vê o resumo e toca em Confirmar ou Corrigir'],
+  ['Fila do escritório e nota na conversa','Mesmo caminho da Opção A']]).map(([a,b])=>`<li class="on">${a}<small>${b}</small></li>`).join('')}</ol>
+ <div class="cmp"><b>Opção A: formulário</b><b>Opção B: conversa</b>
+ <span>Dados sempre completos e no formato certo</span><span>Parece uma conversa com uma pessoa</span>
+ <span>Mais simples de construir e manter</span><span>Aceita mensagem livre, como o cliente já escreve</span>
+ <span>Só funciona na API oficial da Meta</span><span>Funciona também por Z-API ou Twilio</span>
+ <span>Bom para quem pede nota sempre igual</span><span>Mais trabalho para tratar respostas inesperadas</span></div>
+ <p class="note" style="margin-top:14px">Nas duas opções o cliente é reconhecido pelo número de telefone, nada é emitido sem a aprovação do escritório, e um número desconhecido vai para atendimento humano. Dá para combinar: começar pela conversa e oferecer o formulário como atalho.</p>
+ <p class="note">Teste: escreva no celular ao lado, aprove o pedido em "2. Escritório aprova" e volte aqui para ver a nota chegar.</p>`;
+}
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;waMode=b.dataset.m;document.querySelectorAll('#modes button').forEach(x=>x.setAttribute('aria-selected',x===b));$('#sheet').hidden=true;waInit()});
+function waRender(){
+ $('#chat').innerHTML=chat.map((m,i)=>`<div class="msg${m.me?' me':''}">${m.html||esc(m.t)}${m.btn&&!m.used?`<button class="wbtn" data-b="${i}">${esc(m.btn)}</button>`:''}${m.btns&&!m.used?m.btns.map(k=>`<button class="wbtn" data-b="${i}" data-k="${esc(k)}">${esc(k)}</button>`).join(''):''}<time>${m.h}</time></div>`).join('');
+ $('#chat').scrollTop=1e6;
+ $('#chips').innerHTML=(cv&&cv.chips||['emitir nota','segunda via','falar com atendente']).map(c=>`<button type="button" data-c="${c}">${c}</button>`).join('');
+}
+function waBot(m,ms){setTimeout(()=>{chat.push({...m,me:0,h:hm()});waRender()},ms||500)}
+function waUser(t){
+ if(!t.trim())return;
+ chat.push({me:1,t,h:hm()});waRender();
+ if(waMode==='chat'){conversa(t);return}
+ if(/emitir|nota|nf/i.test(t))waBot({t:'Certo! Toque no botão abaixo e preencha os dados da nota. Leva menos de um minuto.',btn:'Preencher pedido de nota'});
+ else if(/segunda|via/i.test(t))waBot({t:'Para receber de novo uma nota já emitida, envie o número da nota. (No protótipo, use emitir nota.)'});
+ else if(/atendente|humano|falar/i.test(t))waBot({t:'Vou chamar alguém da equipe. Nosso horário é de segunda a sexta, das 8h às 18h.'});
+ else waBot({t:'Não entendi. Escreva emitir nota para pedir uma nota fiscal, ou falar com atendente.'});
+}
+$('#wf').addEventListener('submit',e=>{e.preventDefault();waUser($('#wi').value);$('#wi').value=''});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)waUser(b.dataset.c)});
+$('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(b&&b.dataset.k){chat[+b.dataset.b].used=1;waUser(b.dataset.k);return}if(b){chat[+b.dataset.b].used=1;waRender();$('#sheet').hidden=false;$('#fdoc').focus()}});
+$('#shx').addEventListener('click',()=>{$('#sheet').hidden=true});
+$('#fpr').innerHTML=$('#pr').innerHTML;$('#fsv').innerHTML=$('#sv').innerHTML;
+$('#ff').addEventListener('submit',e=>{
+ e.preventDefault();$('#sheet').hidden=true;
+ const d=new Date(),x={id:seq++,p:+$('#fpr').value,tdoc:$('#fdoc').value,tnome:$('#fnome').value,s:+$('#fsv').value,ds:$('#fds').value,vl:parseV($('#fvl').value),dt:today(),em:'enviado pelo WhatsApp',o:'wa',st:'wait',at:String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' '+hm()};
+ pedidos.unshift(x);sel=x.id;renderQ();
+ chat.push({me:1,html:`<b>Pedido enviado</b><br>${esc(x.tnome)}<br>${brl(x.vl)}`,h:hm()});waRender();
+ waBot({html:`Recebemos seu pedido nº <b>${x.id}</b> de ${brl(x.vl)} para ${esc(x.tnome)}. A equipe vai conferir e a nota chega aqui mesmo.`},600);
+ waBot({html:`<i>Para testar, aprove o pedido em <a href="#aprovacao">2. Escritório aprova</a>.</i>`},1200);
+});
+function waEmitida(x){
+ chat.push({me:0,h:hm(),html:`Sua NFS-e nº <b>${x.num}</b> foi emitida (ambiente de teste, sem valor fiscal).<div class="doc" style="--c:var(--red)"><i>PDF</i><span>NFS-e-${x.num}.pdf</span></div><div class="doc" style="--c:var(--blue)"><i>XML</i><span>NFS-e-${x.num}.xml</span></div>`});
+ waRender();
+}
+waInit();
+const views=['whatsapp','pedido','aprovacao','nota','fluxo'];
+function go(v){location.hash=v;show()}
+function show(){
+ const v=views.includes(location.hash.slice(1))?location.hash.slice(1):'whatsapp';
+ views.forEach(n=>$('#v-'+n).hidden=n!==v);
+ document.querySelectorAll('.metro button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v||(b.dataset.v==='whatsapp'&&v==='pedido')));
+ if(v==='nota')renderNota();
+}
+document.querySelectorAll('.metro button').forEach(b=>b.addEventListener('click',()=>go(b.dataset.v)));
+addEventListener('hashchange',show);
+renderQ();show();
+}
+</script>
+</body>
+</html>
