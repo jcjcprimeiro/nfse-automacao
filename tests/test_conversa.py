@@ -54,3 +54,33 @@ def test_cancelar(monkeypatch):
     c.post("/whatsapp/webhook", json=_texto("emitir nota"))
     c.post("/whatsapp/webhook", json=_texto("cancelar"))
     assert TEL not in conversa.SESSOES
+
+
+def test_ia_le_mensagem_solta(monkeypatch):
+    from app import ia
+    monkeypatch.setenv("WHATSAPP_MODO", "conversa")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+    resposta = ('{"quer_emitir": true, "tomador_documento": "08.765.432/0001-55", "tomador_nome": null,'
+                ' "valor": "1500", "servico": "170101", "descricao": "Consultoria de dezembro"}')
+    monkeypatch.setattr(ia, "_chamar", lambda texto, servicos: resposta)
+    c = TestClient(app)
+    antes = len(fila.PEDIDOS)
+    for t in ["faz aquela nota de mil e quinhentos pro Bom Preço, consultoria de dezembro", "Confirmar"]:
+        c.post("/whatsapp/webhook", json=_texto(t))
+    textos = [m[2] for m in webhook.canal().enviadas]
+    assert any("Já anotei 4 informação" in t for t in textos)
+    assert any("Confira o pedido" in t for t in textos)
+    p = list(fila.PEDIDOS.values())[-1]
+    assert len(fila.PEDIDOS) == antes + 1 and p.valor == Decimal("1500.00")
+
+
+def test_ia_falha_cai_para_regras(monkeypatch):
+    from app import ia
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+
+    def quebra(texto, servicos):
+        raise ConnectionError("sem rede")
+    monkeypatch.setattr(ia, "_chamar", quebra)
+    assert ia.extrair("emitir nota", {}) is None
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert ia.extrair("emitir nota", {}) is None

@@ -48,12 +48,34 @@ a nota volta pela conversa (XML agora; PDF quando o DANFSe estiver pronto).
 
 `app/whatsapp/conversa.py` extrai CNPJ/CPF, valor e serviço da primeira mensagem (por exemplo
 "emitir nota de R$ 1.500 para 08.765.432/0001-55, consultoria") e pergunta só o que faltar,
-validando cada resposta. Termina com um resumo e os botões Confirmar ou Corrigir. A extração é
-por regras; pode ser trocada por um modelo de linguagem sem mudar o resto.
+validando cada resposta. Termina com um resumo e os botões Confirmar ou Corrigir.
+
+**Com IA (Claude):** com `ANTHROPIC_API_KEY` no `.env`, a primeira mensagem é lida pelo Claude
+(`app/ia.py`), que entende pedidos escritos de qualquer jeito ("faz aquela nota de mil e quinhentos
+pro Bom Preço"). Ele só extrai os campos, nunca inventa CNPJ ou valor e não emite nada: a
+confirmação do cliente e a aprovação do escritório continuam obrigatórias. Sem chave, ou se a
+API falhar, o robô usa as regras simples. Modelo em `CLAUDE_MODELO`.
 
 Para ativar: criar o app na Meta, ligar o número do escritório à Cloud API, publicar o Flow
 (colar o JSON no Flow Builder), apontar o webhook para `https://SEU-SERVIDOR/whatsapp/webhook`
 e preencher as variáveis `WHATSAPP_*` do `.env`.
+
+## Arquitetura recomendada (sem intermediários)
+
+Três peças, todas contratadas direto com quem as fornece, sem plataforma de terceiros no meio:
+
+| Peça | Fornecedor | Custo |
+|---|---|---|
+| WhatsApp | Cloud API oficial da Meta (sem BSP) | 1.000 mensagens de serviço grátis por número/mês; depois cerca de R$ 0,035 cada (desde 01/10/2026) |
+| IA | API do Claude (Anthropic) | centavos por pedido (ver `CLAUDE_MODELO`) |
+| Emissão | API da NFS-e Nacional (Sefin) com certificado A1 | grátis |
+
+Mais um servidor pequeno para rodar este código (VPS ou nuvem). Municípios fora do padrão
+nacional são a única exceção que pede um provedor (ver abaixo).
+
+Regra da Meta desde 15/01/2026: robôs de IA de uso geral são proibidos no WhatsApp Business;
+robôs para uma tarefa do negócio (como pedir nota) são permitidos. Por isso o robô só trata de
+notas e passa para um atendente o que não for isso.
 
 ## Roteamento por município
 
