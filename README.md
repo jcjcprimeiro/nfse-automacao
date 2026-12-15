@@ -18,7 +18,20 @@ Protótipo visual: [`docs/prototipo.html`](docs/prototipo.html).
 4. **Entrega**: DANFSe em PDF gerado a partir do XML autorizado (a rota oficial de DANFSe foi
    suspensa; leiaute na NT 008). *A fazer.*
 
-## WhatsApp
+## WhatsApp: duas opções de atendimento
+
+| | Opção A: formulário na conversa | Opção B: atendimento automático |
+|---|---|---|
+| Como o cliente pede | Toca num botão e preenche um formulário nativo | Escreve como já faz; o robô pergunta o que falta |
+| Qualidade dos dados | Sempre completos e no formato certo | Validados pergunta a pergunta, com confirmação |
+| Fornecedor | Só API oficial da Meta (WhatsApp Flows) | API oficial, Z-API ou Twilio |
+| Esforço | Menor | Maior (tratar respostas inesperadas) |
+
+Escolha em `WHATSAPP_MODO` (`formulario` ou `conversa`). As duas podem conviver: a conversa
+pode oferecer o formulário como atalho. Nas duas, nada é emitido sem aprovação do escritório.
+A simulação navegável das duas opções está em `docs/prototipo.html`.
+
+### Opção A: formulário
 
 O cliente escreve "emitir nota" no WhatsApp do escritório e recebe um botão que abre um
 formulário nativo (WhatsApp Flows, definido em `app/whatsapp/flow_pedido_nota.json`, Flow JSON 7.3).
@@ -30,6 +43,13 @@ a nota volta pela conversa (XML agora; PDF quando o DANFSe estiver pronto).
 - `app/whatsapp/canais.py` isola o fornecedor: `CloudAPI` (oficial da Meta, único com Flows),
   `ZApi` e `Twilio` como alternativas (mandam o link do formulário web). A Z-API não é oficial,
   então o número pode ser bloqueado. Use só como plano B.
+
+### Opção B: conversa
+
+`app/whatsapp/conversa.py` extrai CNPJ/CPF, valor e serviço da primeira mensagem (por exemplo
+"emitir nota de R$ 1.500 para 08.765.432/0001-55, consultoria") e pergunta só o que faltar,
+validando cada resposta. Termina com um resumo e os botões Confirmar ou Corrigir. A extração é
+por regras; pode ser trocada por um modelo de linguagem sem mudar o resto.
 
 Para ativar: criar o app na Meta, ligar o número do escritório à Cloud API, publicar o Flow
 (colar o JSON no Flow Builder), apontar o webhook para `https://SEU-SERVIDOR/whatsapp/webhook`

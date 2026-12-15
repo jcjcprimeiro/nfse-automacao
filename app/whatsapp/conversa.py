@@ -1,0 +1,149 @@
+"""Opção B: atendimento automático por conversa.
+
+O cliente escreve do jeito que já escreve hoje. O robô aproveita o que entendeu da
+mensagem e pergunta só o que falta, um dado por vez, e pede confirmação antes de
+mandar o pedido para a fila do escritório.
+
+A extração usa regras simples (regex). Para entender mensagens mais soltas, dá para
+trocar `extrair` por uma chamada a um modelo de linguagem (ex.: Claude) que devolva
+os mesmos campos; o restante do fluxo não muda.
+"""
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from .. import cadastro, fila
+from ..modelos import Pedido, Prestador
+
+RE_DOC = re.compile(r"\b(\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b")
+RE_VALOR = re.compile(r"R\$\s*([\d.]+(?:,\d{1,2})?)|\b([\d.]+(?:,\d{1,2})?)\s*reais", re.I)
+
+# Tomadores já conhecidos (trocar por consulta ao cadastro ou à Receita).
+TOMADORES = {"08765432000155": "Supermercado Bom Preço Ltda"}
+
+
+def _dig(s: str) -> str:
+    return re.sub(r"\D", "", s)
+
+
+def _valor(s: str) -> Decimal | None:
+    try:
+        v = Decimal(s.replace(".", "").replace(",", ".").strip())
+        return v if v > 0 else None
+    except InvalidOperation:
+        return None
+
+
+def extrair(texto: str) -> dict:
+    d: dict = {}
+    if m := RE_DOC.search(texto):
+        d["tomador_documento"] = _dig(m.group(1))
+    if m := RE_VALOR.search(texto):
+        d["valor"] = _valor(m.group(1) or m.group(2))
+    if re.search(r"consult|assessor", texto, re.I):
+        d["servico"] = "170101"
+    return {k: v for k, v in d.items() if v}
+
+
+@dataclass
+class Sessao:
+    empresa: Prestador
+    dados: dict = field(default_factory=dict)
+    etapa: str = ""
+
+
+SESSOES: dict[str, Sessao] = {}  # trocar por Redis/banco: expira após inatividade
+SERVICOS_LISTA = list(cadastro.SERVICOS.items())
+
+
+def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
+    """Recebe a mensagem do cliente e devolve as respostas do robô."""
+    t = texto.strip()
+    if re.search(r"\bcancelar\b", t, re.I):
+        SESSOES.pop(tel, None)
+        return ["Pedido cancelado. Quando quiser, escreva emitir nota."]
+    s = SESSOES.get(tel)
+    if s is None:
+        if re.search(r"atendente|humano", t, re.I):
+            return ["Vou chamar alguém da equipe. Horário: segunda a sexta, das 8h às 18h."]
+        if not re.search(r"emitir|nota|nfs?-?e?\b", t, re.I):
+            return ["Para pedir uma nota fiscal, escreva: emitir nota."]
+        s = SESSOES[tel] = Sessao(empresa=empresas[0], dados=extrair(t))
+        # TODO: se o telefone tiver mais de uma empresa, perguntar qual
+        n = len(s.dados)
+        intro = (f"Certo! Já anotei {n} informação(ões) da sua mensagem. " if n else "Certo! ") + \
+                f"Vou emitir pela {s.empresa.razao_social}."
+        return [intro, *_proxima(s)]
+    erro = _guardar(s, t)
+    if erro:
+        return [erro]
+    if s.etapa == "confirmado":
+        SESSOES.pop(tel, None)
+        p = fila.novo(Pedido(
+            prestador=s.empresa, tomador_documento=s.dados["tomador_documento"],
+            tomador_nome=s.dados["tomador_nome"],
+            servico=cadastro.SERVICOS[s.dados["servico"]].model_copy(update={"descricao": s.dados["descricao"]}),
+            valor=s.dados["valor"], competencia=date.today(), origem="whatsapp", telefone_whatsapp=tel))
+        return [f"Pedido nº {p.id} enviado ao escritório. A nota chega aqui mesmo."]
+    return _proxima(s)
+
+
+def _guardar(s: Sessao, t: str) -> str | None:
+    d = s.dados
+    if s.etapa == "tomador_documento":
+        doc = _dig(t)
+        if len(doc) not in (11, 14):
+            return "Esse número não parece um CNPJ (14 dígitos) nem um CPF (11). Pode mandar de novo?"
+        d["tomador_documento"] = doc
+    elif s.etapa == "tomador_nome":
+        d["tomador_nome"] = t
+    elif s.etapa == "servico":
+        i = int(t) - 1 if t.isdigit() else -1
+        if not 0 <= i < len(SERVICOS_LISTA):
+            return f"Responda com o número do serviço, de 1 a {len(SERVICOS_LISTA)}."
+        d["servico"] = SERVICOS_LISTA[i][0]
+    elif s.etapa == "valor":
+        v = _valor(re.sub(r"[^\d.,]", "", t))
+        if not v:
+            return "Não entendi o valor. Mande só o número, por exemplo 1.500,00."
+        d["valor"] = v
+    elif s.etapa == "descricao":
+        d["descricao"] = t
+    elif s.etapa == "confirmacao":
+        if re.search(r"corrig", t, re.I):
+            s.dados = {}
+        elif re.search(r"confirm|^sim$|^ok$", t, re.I):
+            s.etapa = "confirmado"
+        else:
+            return "Responda Confirmar ou Corrigir."
+    return None
+
+
+def _proxima(s: Sessao) -> list[str]:
+    d = s.dados
+    msgs = []
+    if "tomador_documento" not in d:
+        s.etapa = "tomador_documento"
+        return msgs + ["Para quem é a nota? Mande o CNPJ ou CPF do tomador."]
+    if "tomador_nome" not in d:
+        if nome := TOMADORES.get(d["tomador_documento"]):
+            d["tomador_nome"] = nome
+            msgs.append(f"Encontrei no cadastro: {nome}.")
+        else:
+            s.etapa = "tomador_nome"
+            return msgs + ["Não achei esse tomador no cadastro. Qual é o nome ou a razão social?"]
+    if "servico" not in d:
+        s.etapa = "servico"
+        lista = "\n".join(f"{i + 1}. {sv.descricao}" for i, (_, sv) in enumerate(SERVICOS_LISTA))
+        return msgs + ["Qual serviço? Responda com o número:\n" + lista]
+    if "valor" not in d:
+        s.etapa = "valor"
+        return msgs + ["Qual é o valor da nota?"]
+    if "descricao" not in d:
+        s.etapa = "descricao"
+        return msgs + ["O que deve aparecer na descrição da nota?"]
+    s.etapa = "confirmacao"
+    sv = cadastro.SERVICOS[d["servico"]]
+    return msgs + [f"Confira o pedido:\n{s.empresa.razao_social} para {d['tomador_nome']} ({d['tomador_documento']})\n"
+                   f"{sv.descricao}\nValor R$ {d['valor']:.2f}\n{d['descricao']}\n\nResponda Confirmar ou Corrigir."]

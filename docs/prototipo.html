@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emissão de NFS-e automatizada</title>
-<meta name="claude:search" content="Protótipo navegável de um sistema de emissão de nota fiscal de serviço (NFS-e) para escritório de contabilidade. O cliente pede a nota por uma conversa simulada no WhatsApp ou por formulário, o escritório aprova numa fila e o sistema simula a emissão pela API da NFS-e Nacional, com DANFSe e XML. Interface clara em branco com linhas coloridas, no estilo de um painel de pedidos e aprovação.">
+<meta name="claude:search" content="Protótipo navegável de um sistema de emissão de nota fiscal de serviço (NFS-e) para escritório de contabilidade. O cliente pede a nota por uma conversa simulada no WhatsApp, com formulário ou atendimento automático, ou por formulário web, o escritório aprova numa fila e o sistema simula a emissão pela API da NFS-e Nacional, com DANFSe e XML. Interface clara em branco com linhas coloridas, no estilo de um painel de pedidos e aprovação.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -98,6 +98,13 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
 .sheet .sf{padding:12px 16px;border-top:1px solid var(--line)}
 .sheet .sf .btn{width:100%;background:#0b6b5c}
 .x{all:unset;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;font-size:22px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}
+.modes button{all:unset;cursor:pointer;border:3px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:2px;min-height:44px}
+.modes button span{color:var(--mut);font-size:15px}
+.modes button[aria-selected=true]{border-color:var(--red)}
+.modes button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;font-size:15px;margin-top:14px}
+.cmp b{font-size:13px;color:var(--mut)}
 .switch{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
 .switch a{padding:8px 14px;border-radius:99px;border:2px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
 .switch a[aria-current=true]{border-color:var(--red);background:var(--red);color:#fff}
@@ -119,6 +126,10 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
 <p class="note">Protótipo com dados simulados: nenhuma nota é emitida de verdade e nada é enviado à Receita ou à prefeitura.</p>
 
 <section id="v-whatsapp" hidden>
+  <div class="modes" id="modes" role="tablist" aria-label="Como o WhatsApp atende">
+    <button role="tab" data-m="form" aria-selected="true"><b>Opção A</b><span>Formulário dentro da conversa</span></button>
+    <button role="tab" data-m="chat" aria-selected="false"><b>Opção B</b><span>Atendimento automático por conversa</span></button>
+  </div>
   <div class="switch"><a href="#whatsapp" aria-current="true">Pelo WhatsApp</a><a href="#pedido" aria-current="false">Pelo formulário web</a></div>
   <div class="grid">
     <div class="phone" aria-label="Simulação da conversa no WhatsApp">
@@ -141,17 +152,7 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
         </form>
       </div>
     </div>
-    <aside class="card">
-      <h3>Como funciona no WhatsApp</h3>
-      <ol class="steps" style="margin-top:14px">
-        <li class="on">O cliente escreve "emitir nota"<small>O número do escritório responde na hora, a qualquer hora</small></li>
-        <li class="on">Recebe um botão que abre um formulário<small>Formulário nativo do WhatsApp (WhatsApp Flows), sem sair da conversa</small></li>
-        <li class="on">O pedido cai na fila do escritório<small>Um funcionário confere e aprova, como no formulário web</small></li>
-        <li class="on">A nota volta pela conversa<small>PDF do DANFSe e XML enviados como documentos</small></li>
-      </ol>
-      <p class="note">Teste: escreva "emitir nota" no celular ao lado, preencha o formulário, aprove o pedido em "2. Escritório aprova" e volte aqui para ver a nota chegar.</p>
-      <p class="note">O cliente é reconhecido pelo número de telefone, que fica cadastrado na empresa dele. Um número desconhecido é encaminhado para atendimento humano.</p>
-    </aside>
+    <aside class="card" id="waside"></aside>
   </div>
 </section>
 
@@ -360,16 +361,86 @@ $('#next').innerHTML=[
 const hm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 let chat=[];
 const P0=0;
-function waInit(){chat=[{me:0,t:'Olá! Aqui é o atendimento da Excelência Contábil. Para pedir uma nota fiscal de serviço, escreva emitir nota.',h:hm()}];waRender()}
+let waMode='form',cv=null;
+function waInit(){cv=null;chat=[{me:0,t:waMode==='chat'?'Olá! Aqui é o atendimento automático da Excelência Contábil. Para pedir uma nota, escreva emitir nota. Se quiser, já mande tudo numa mensagem, por exemplo: emitir nota de R$ 1.500 para 08.765.432/0001-55, consultoria de dezembro.':'Olá! Aqui é o atendimento da Excelência Contábil. Para pedir uma nota fiscal de serviço, escreva emitir nota.',h:hm()}];waRender();waAside()}
+const TOMADORES={'08765432000155':'Supermercado Bom Preço Ltda','45987321000108':'Clínica Vida Plena Ltda'};
+function extrair(t){
+ const r={},doc=t.match(/\b(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/);
+ if(doc)r.tdoc=doc[1];
+ const v=t.match(/R\$\s*([\d.]+(?:,\d{1,2})?)/i)||t.match(/\b([\d.]+(?:,\d{1,2})?)\s*reais/i);
+ if(v)r.vl=parseV(v[1]);
+ const sv=SERV.findIndex(x=>new RegExp(x.n.split(' ')[0].slice(0,6),'i').test(t)||(/consult/i.test(t)&&x.c==='17.01'));
+ if(sv>=0)r.s=sv;
+ const ds=t.match(/,\s*([^,]{8,})$/);if(ds&&!/\d{2}\.\d{3}/.test(ds[1]))r.ds=ds[1].trim();
+ return r;
+}
+function pergunta(){
+ const d=cv.d;
+ if(d.tdoc==null){cv.step='tdoc';cv.chips=['08.765.432/0001-55','cancelar'];return waBot({t:'Para quem é a nota? Mande o CNPJ ou CPF do tomador.'})}
+ if(d.tnome==null){const n=TOMADORES[d.tdoc.replace(/\D/g,'')];if(n){d.tnome=n;waBot({html:`Encontrei no cadastro: <b>${esc(n)}</b>.`},400);return pergunta()}cv.step='tnome';cv.chips=['cancelar'];return waBot({t:'Não achei esse tomador no cadastro. Qual é o nome ou a razão social?'})}
+ if(d.s==null){cv.step='s';cv.chips=SERV.map((x,i)=>String(i+1));return waBot({html:'Qual serviço? Responda com o número:<br>'+SERV.map((x,i)=>`${i+1}. ${esc(x.n)}`).join('<br>')},700)}
+ if(!d.vl){cv.step='vl';cv.chips=['1.500,00','cancelar'];return waBot({t:'Qual é o valor da nota?'},700)}
+ if(!d.ds){cv.step='ds';cv.chips=['usar descrição padrão'];return waBot({t:'O que deve aparecer na descrição da nota?'},700)}
+ cv.step='ok';cv.chips=['Confirmar','Corrigir'];
+ const p=PREST[0],c=calc(d.vl,d.s);
+ waBot({html:`Confira o pedido:<br><b>${esc(p.nome)}</b> para <b>${esc(d.tnome)}</b> (${esc(d.tdoc)})<br>${SERV[d.s].c} ${esc(SERV[d.s].n)}<br>Valor ${brl(d.vl)} · ISS ${brl(c.iss)}<br>${esc(d.ds)}`,btns:['Confirmar','Corrigir']},800);
+}
+function conversa(t){
+ if(/cancelar/i.test(t)){cv=null;return waBot({t:'Pedido cancelado. Quando quiser, escreva emitir nota.'})}
+ if(!cv){
+  if(/atendente|humano|falar/i.test(t))return waBot({t:'Vou chamar alguém da equipe. Nosso horário é de segunda a sexta, das 8h às 18h.'});
+  if(!/emitir|nota|nf/i.test(t))return waBot({t:'Não entendi. Escreva emitir nota para pedir uma nota fiscal, ou falar com atendente.'});
+  cv={d:extrair(t)};const n=Object.keys(cv.d).length;
+  waBot({html:n?`Certo! Já anotei ${n} ${n>1?'informações':'informação'} da sua mensagem. Vou emitir pela <b>${esc(PREST[0].nome)}</b>.`:`Certo! Vou emitir pela <b>${esc(PREST[0].nome)}</b>. São poucas perguntas.`},400);
+  return pergunta();
+ }
+ const d=cv.d;
+ if(cv.step==='tdoc'){const x=t.replace(/\D/g,'');if(x.length!==11&&x.length!==14)return waBot({t:'Esse número não parece um CNPJ (14 dígitos) nem um CPF (11 dígitos). Pode mandar de novo?'});d.tdoc=t.trim()}
+ else if(cv.step==='tnome')d.tnome=t.trim();
+ else if(cv.step==='s'){const i=parseInt(t)-1;if(!(i>=0&&i<SERV.length))return waBot({t:'Responda com o número do serviço, de 1 a '+SERV.length+'.'});d.s=i}
+ else if(cv.step==='vl'){const v=parseV(t.replace(/[^\d.,]/g,''));if(!(v>0))return waBot({t:'Não entendi o valor. Mande só o número, por exemplo 1.500,00.'});d.vl=v}
+ else if(cv.step==='ds')d.ds=/padr/i.test(t)?SERV[d.s].n+' referente a '+new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'.':t.trim();
+ else if(cv.step==='ok'){
+  if(/corrig/i.test(t)){cv={d:{}};return pergunta()}
+  if(!/confirm|sim|ok/i.test(t))return waBot({t:'Responda Confirmar ou Corrigir.'});
+  const dd=new Date(),x={id:seq++,p:0,tdoc:d.tdoc,tnome:d.tnome,s:d.s,ds:d.ds,vl:d.vl,dt:today(),em:'enviado pelo WhatsApp',o:'wa',st:'wait',at:String(dd.getDate()).padStart(2,'0')+'/'+String(dd.getMonth()+1).padStart(2,'0')+' '+hm()};
+  pedidos.unshift(x);sel=x.id;renderQ();cv=null;
+  waBot({html:`Pedido nº <b>${x.id}</b> enviado ao escritório. A nota chega aqui mesmo.`},500);
+  return waBot({html:`<i>Para testar, aprove o pedido em <a href="#aprovacao">2. Escritório aprova</a>.</i>`},1000);
+ }
+ pergunta();
+}
+function waAside(){
+ const A=waMode==='form';
+ $('#waside').innerHTML=`<h3>${A?'Opção A: formulário dentro da conversa':'Opção B: atendimento automático por conversa'}</h3>
+ <ol class="steps" style="margin-top:14px">${(A?[
+  ['O cliente escreve "emitir nota"','O número do escritório responde na hora, a qualquer hora'],
+  ['Recebe um botão que abre um formulário','Formulário nativo do WhatsApp (WhatsApp Flows), sem sair da conversa'],
+  ['O pedido cai na fila do escritório','Um funcionário confere e aprova com um clique'],
+  ['A nota volta pela conversa','PDF do DANFSe e XML enviados como documentos']]:[
+  ['O cliente escreve como já faz hoje','Pode mandar tudo numa mensagem; o robô aproveita o que entendeu'],
+  ['O robô pergunta só o que falta','Tomador, serviço, valor e descrição, um de cada vez, com botões de resposta'],
+  ['Confirmação antes de enviar','O cliente vê o resumo e toca em Confirmar ou Corrigir'],
+  ['Fila do escritório e nota na conversa','Mesmo caminho da Opção A']]).map(([a,b])=>`<li class="on">${a}<small>${b}</small></li>`).join('')}</ol>
+ <div class="cmp"><b>Opção A: formulário</b><b>Opção B: conversa</b>
+ <span>Dados sempre completos e no formato certo</span><span>Parece uma conversa com uma pessoa</span>
+ <span>Mais simples de construir e manter</span><span>Aceita mensagem livre, como o cliente já escreve</span>
+ <span>Só funciona na API oficial da Meta</span><span>Funciona também por Z-API ou Twilio</span>
+ <span>Bom para quem pede nota sempre igual</span><span>Mais trabalho para tratar respostas inesperadas</span></div>
+ <p class="note" style="margin-top:14px">Nas duas opções o cliente é reconhecido pelo número de telefone, nada é emitido sem a aprovação do escritório, e um número desconhecido vai para atendimento humano. Dá para combinar: começar pela conversa e oferecer o formulário como atalho.</p>
+ <p class="note">Teste: escreva no celular ao lado, aprove o pedido em "2. Escritório aprova" e volte aqui para ver a nota chegar.</p>`;
+}
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;waMode=b.dataset.m;document.querySelectorAll('#modes button').forEach(x=>x.setAttribute('aria-selected',x===b));$('#sheet').hidden=true;waInit()});
 function waRender(){
- $('#chat').innerHTML=chat.map((m,i)=>`<div class="msg${m.me?' me':''}">${m.html||esc(m.t)}${m.btn&&!m.used?`<button class="wbtn" data-b="${i}">${esc(m.btn)}</button>`:''}<time>${m.h}</time></div>`).join('');
+ $('#chat').innerHTML=chat.map((m,i)=>`<div class="msg${m.me?' me':''}">${m.html||esc(m.t)}${m.btn&&!m.used?`<button class="wbtn" data-b="${i}">${esc(m.btn)}</button>`:''}${m.btns&&!m.used?m.btns.map(k=>`<button class="wbtn" data-b="${i}" data-k="${esc(k)}">${esc(k)}</button>`).join(''):''}<time>${m.h}</time></div>`).join('');
  $('#chat').scrollTop=1e6;
- $('#chips').innerHTML=['emitir nota','segunda via','falar com atendente'].map(c=>`<button type="button" data-c="${c}">${c}</button>`).join('');
+ $('#chips').innerHTML=(cv&&cv.chips||['emitir nota','segunda via','falar com atendente']).map(c=>`<button type="button" data-c="${c}">${c}</button>`).join('');
 }
 function waBot(m,ms){setTimeout(()=>{chat.push({...m,me:0,h:hm()});waRender()},ms||500)}
 function waUser(t){
  if(!t.trim())return;
  chat.push({me:1,t,h:hm()});waRender();
+ if(waMode==='chat'){conversa(t);return}
  if(/emitir|nota|nf/i.test(t))waBot({t:'Certo! Toque no botão abaixo e preencha os dados da nota. Leva menos de um minuto.',btn:'Preencher pedido de nota'});
  else if(/segunda|via/i.test(t))waBot({t:'Para receber de novo uma nota já emitida, envie o número da nota. (No protótipo, use emitir nota.)'});
  else if(/atendente|humano|falar/i.test(t))waBot({t:'Vou chamar alguém da equipe. Nosso horário é de segunda a sexta, das 8h às 18h.'});
@@ -377,7 +448,7 @@ function waUser(t){
 }
 $('#wf').addEventListener('submit',e=>{e.preventDefault();waUser($('#wi').value);$('#wi').value=''});
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)waUser(b.dataset.c)});
-$('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(b){chat[+b.dataset.b].used=1;waRender();$('#sheet').hidden=false;$('#fdoc').focus()}});
+$('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(b&&b.dataset.k){chat[+b.dataset.b].used=1;waUser(b.dataset.k);return}if(b){chat[+b.dataset.b].used=1;waRender();$('#sheet').hidden=false;$('#fdoc').focus()}});
 $('#shx').addEventListener('click',()=>{$('#sheet').hidden=true});
 $('#fpr').innerHTML=$('#pr').innerHTML;$('#fsv').innerHTML=$('#sv').innerHTML;
 $('#ff').addEventListener('submit',e=>{

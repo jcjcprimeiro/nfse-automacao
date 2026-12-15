@@ -1,5 +1,9 @@
 """Webhook do WhatsApp (Cloud API da Meta).
 
+Duas formas de atender (WHATSAPP_MODO):
+- formulario (opção A): cliente escreve "emitir nota" -> recebe o botão do formulário (Flow).
+- conversa (opção B): o robô pergunta os dados na conversa (app/whatsapp/conversa.py).
+
 1. Cliente escreve "emitir nota" -> recebe o botão do formulário (Flow).
 2. Cliente envia o formulário -> chega uma mensagem "nfm_reply" com as respostas
    -> vira um Pedido na fila de aprovação.
@@ -17,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from .. import cadastro, fila
 from ..modelos import Pedido
+from . import conversa
 from .canais import Canal, criar_canal
 
 router = APIRouter(prefix="/whatsapp")
@@ -71,7 +76,11 @@ def tratar_mensagem(msg: dict) -> None:
     if not empresas:
         canal().enviar_texto(tel, "Não encontrei seu cadastro. Vou passar para alguém da equipe falar com você.")
         return  # TODO: encaminhar para atendimento humano
-    if msg.get("type") == "text":
+    modo = os.getenv("WHATSAPP_MODO", "formulario")  # formulario (opção A) | conversa (opção B)
+    if msg.get("type") == "text" and (modo == "conversa" or not canal().suporta_flow):
+        for resposta in conversa.responder(tel, msg["text"]["body"], empresas):
+            canal().enviar_texto(tel, resposta)
+    elif msg.get("type") == "text":
         if GATILHO.search(msg["text"]["body"]):
             canal().enviar_formulario(
                 tel,
