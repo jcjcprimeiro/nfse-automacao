@@ -7,7 +7,7 @@ certificado A1 da empresa. Não há login no Gov.br com senha.
 **Estado:** protótipo. Por padrão roda em **modo simulado** e, com certificado, só no ambiente
 de **produção restrita** (teste, sem valor fiscal). Produção exige `PERMITIR_PRODUCAO=sim`.
 
-Protótipo visual: [`docs/prototipo.html`](docs/prototipo.html).
+**Simulação navegável:** https://jcjcprimeiro.github.io/nfse-automacao/ (código em `docs/index.html`).
 
 ## Fluxo
 
@@ -29,7 +29,7 @@ Protótipo visual: [`docs/prototipo.html`](docs/prototipo.html).
 
 Escolha em `WHATSAPP_MODO` (`formulario` ou `conversa`). As duas podem conviver: a conversa
 pode oferecer o formulário como atalho. Nas duas, nada é emitido sem aprovação do escritório.
-A simulação navegável das duas opções está em `docs/prototipo.html`.
+A simulação navegável das duas opções está em `docs/index.html`.
 
 ### Opção A: formulário
 
