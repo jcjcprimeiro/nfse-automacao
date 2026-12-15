@@ -98,6 +98,14 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
 .sheet .sf{padding:12px 16px;border-top:1px solid var(--line)}
 .sheet .sf .btn{width:100%;background:#0b6b5c}
 .x{all:unset;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;font-size:22px}
+.demo{background:var(--panel);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.play{background:var(--red)}
+.cap{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));background:#0e1116;color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.35);z-index:20}
+.cap[hidden]{display:none}
+.cap .n{background:var(--red);border-radius:99px;padding:2px 10px;font-weight:800;font-size:14px;flex:none}
+.cap span:nth-child(2){flex:1;font-weight:600}
+.cap .btn.alt{color:#fff;border-color:#555}
+.hl{outline:3px solid var(--amber)!important;outline-offset:2px;transition:outline-color .2s}
 .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}
 .modes button{all:unset;cursor:pointer;border:3px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:2px;min-height:44px}
 .modes button span{color:var(--mut);font-size:15px}
@@ -126,6 +134,10 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
 <p class="note">Protótipo com dados simulados: nenhuma nota é emitida de verdade e nada é enviado à Receita ou à prefeitura.</p>
 
 <section id="v-whatsapp" hidden>
+  <div class="demo">
+    <b>Assista ao processo completo, do pedido até a nota:</b>
+    <div class="btns" style="margin-top:8px"><button class="btn play" data-demo="form">▶ Demonstração da Opção A</button><button class="btn play" data-demo="chat">▶ Demonstração da Opção B</button></div>
+  </div>
   <div class="modes" id="modes" role="tablist" aria-label="Como o WhatsApp atende">
     <button role="tab" data-m="form" aria-selected="true"><b>Opção A</b><span>Formulário dentro da conversa</span></button>
     <button role="tab" data-m="chat" aria-selected="false"><b>Opção B</b><span>Atendimento automático por conversa</span></button>
@@ -207,6 +219,7 @@ pre{background:#0e1116;color:#d6dbe4;border-radius:12px;padding:16px;font-size:1
   <div class="line" style="margin-top:20px" id="next"></div>
 </section>
 </main>
+<div class="cap" id="cap" hidden role="status"><span class="n" id="capn"></span><span id="capt"></span><button class="btn alt" id="capx">Parar</button></div>
 
 <script>
 {
@@ -464,6 +477,71 @@ function waEmitida(x){
  waRender();
 }
 waInit();
+let demo=null;
+const sleep=ms=>new Promise((ok,no)=>{const t=setTimeout(()=>demo&&demo.on?ok():no('stop'),ms*(demo?demo.v:1))});
+function cap(n,t){$('#cap').hidden=false;$('#capn').textContent=n;$('#capt').textContent=t}
+async function hl(el,ms=700){el.classList.add('hl');el.scrollIntoView({block:'nearest',behavior:'smooth'});await sleep(ms);el.classList.remove('hl')}
+async function digitar(el,txt){el.focus();el.value='';await hl(el,250);for(const ch of txt){el.value+=ch;el.dispatchEvent(new Event('input'));await sleep(35)}await sleep(300)}
+async function escolher(el,v){await hl(el,400);el.value=v;el.dispatchEvent(new Event('input'));await sleep(500)}
+async function falar(txt){await digitar($('#wi'),txt);$('#wf').dispatchEvent(new Event('submit',{cancelable:true}))}
+async function clicar(sel){let el;for(let i=0;i<40&&!(el=typeof sel==='string'?$(sel):sel());i++)await sleep(150);if(!el)throw 'sem '+sel;await hl(el,600);el.click();await sleep(300)}
+async function escritorio(n0){
+ cap(n0,'O pedido chegou na fila do escritório. Um funcionário confere os dados.');
+ await sleep(1600);go('aprovacao');scrollTo({top:0,behavior:'smooth'});await sleep(2200);
+ cap(n0+1,'Tudo certo: ele clica em "Aprovar e emitir".');
+ await clicar('#ap');
+ cap(n0+2,'O sistema monta a DPS, assina com o certificado A1 e envia à API da NFS-e Nacional.');
+ for(let i=0;i<60&&!$('#vn');i++)await sleep(150);
+ await sleep(1200);
+ cap(n0+3,'Nota autorizada. Este é o DANFSe e o XML da nota.');
+ await clicar('#vn');scrollTo({top:0,behavior:'smooth'});await sleep(4500);
+ cap(n0+4,'E o cliente recebe a nota no próprio WhatsApp, em PDF e XML.');
+ go('whatsapp');await sleep(600);$('#chat').scrollTop=1e6;$('.phone').scrollIntoView({block:'center',behavior:'smooth'});await sleep(4500);
+}
+const DEMOS={
+ form:async()=>{
+  cap(1,'Opção A: o cliente escreve "emitir nota" no WhatsApp do escritório.');
+  await falar('Bom dia! Preciso emitir nota');await sleep(1400);
+  cap(2,'Ele recebe um botão que abre um formulário dentro da conversa.');
+  await clicar(()=>document.querySelector('#chat [data-b]:not([data-k])'));
+  cap(3,'Preenche os dados da nota no formulário.');
+  await escolher($('#fpr'),'0');
+  await digitar($('#fdoc'),'45.987.321/0001-08');
+  await digitar($('#fnome'),'Clínica Vida Plena Ltda');
+  await escolher($('#fsv'),'0');
+  await digitar($('#fvl'),'2.400,00');
+  await digitar($('#fds'),'Consultoria em gestão administrativa, dezembro/2026.');
+  cap(4,'E envia o pedido. O robô confirma o recebimento na hora.');
+  await clicar('#ff .sf .btn');await sleep(2200);
+  await escritorio(5);
+ },
+ chat:async()=>{
+  cap(1,'Opção B: o cliente escreve do jeito que já escreve hoje, tudo numa mensagem.');
+  await falar('Bom dia! Emitir nota de R$ 1.500,00 para 08.765.432/0001-55, consultoria');await sleep(2200);
+  cap(2,'O robô entende CNPJ, valor e serviço, acha o tomador no cadastro e pergunta só o que falta.');
+  await sleep(1800);
+  await falar('Consultoria tributária referente a dezembro/2026');await sleep(2000);
+  cap(3,'O cliente confere o resumo e confirma.');
+  await sleep(1500);
+  await clicar(()=>[...document.querySelectorAll('#chat [data-k]')].find(b=>b.dataset.k==='Confirmar'));
+  await sleep(2000);
+  await escritorio(4);
+ }
+};
+async function rodar(m){
+ if(demo)demo.on=false;
+ const me=demo={on:true,v:matchMedia('(prefers-reduced-motion:reduce)').matches?.3:1};
+ try{
+  go('whatsapp');document.querySelector(`#modes [data-m="${m}"]`).click();$('#sheet').hidden=true;
+  $('.phone').scrollIntoView({block:'center',behavior:'smooth'});await sleep(900);
+  await DEMOS[m]();
+  cap('✓','Fim da demonstração. Agora é a sua vez: teste à vontade.');await sleep(5000);
+ }catch(e){}
+ if(demo===me){demo=null;$('#cap').hidden=true}
+}
+document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>rodar(b.dataset.demo)));
+$('#capx').addEventListener('click',()=>{if(demo)demo.on=false;demo=null;$('#cap').hidden=true});
+if(location.hash==='#demo-a'||location.hash==='#demo-b')setTimeout(()=>rodar(location.hash==='#demo-a'?'form':'chat'),600);
 const views=['whatsapp','pedido','aprovacao','nota','fluxo'];
 function go(v){location.hash=v;show()}
 function show(){
