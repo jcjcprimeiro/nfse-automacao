@@ -4,16 +4,17 @@ O cliente escreve do jeito que já escreve hoje. O robô aproveita o que entende
 mensagem e pergunta só o que falta, um dado por vez, e pede confirmação antes de
 mandar o pedido para a fila do escritório.
 
-A extração usa regras simples (regex). Para entender mensagens mais soltas, dá para
-trocar `extrair` por uma chamada a um modelo de linguagem (ex.: Claude) que devolva
-os mesmos campos; o restante do fluxo não muda.
+A primeira mensagem é lida pelo Claude quando ANTHROPIC_API_KEY está configurada
+(app/ia.py), o que permite entender pedidos escritos de qualquer jeito. Sem a chave, ou
+se a IA falhar, valem as regras simples (regex) abaixo. O restante do fluxo não muda:
+o robô pergunta o que faltar, valida e pede confirmação.
 """
 import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .. import cadastro, fila
+from .. import cadastro, fila, ia
 from ..modelos import Pedido, Prestador
 
 RE_DOC = re.compile(r"\b(\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b")
@@ -67,9 +68,14 @@ def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
     if s is None:
         if re.search(r"atendente|humano", t, re.I):
             return ["Vou chamar alguém da equipe. Horário: segunda a sexta, das 8h às 18h."]
-        if not re.search(r"emitir|nota|nfs?-?e?\b", t, re.I):
+        pede_nota = bool(re.search(r"emitir|nota|nfs?-?e?\b", t, re.I))
+        lido = ia.extrair(t, {c: sv.descricao for c, sv in cadastro.SERVICOS.items()})
+        if lido is not None:
+            quer = lido.pop("quer_emitir")
+            pede_nota = pede_nota or quer
+        if not pede_nota:
             return ["Para pedir uma nota fiscal, escreva: emitir nota."]
-        s = SESSOES[tel] = Sessao(empresa=empresas[0], dados=extrair(t))
+        s = SESSOES[tel] = Sessao(empresa=empresas[0], dados=lido if lido is not None else extrair(t))
         # TODO: se o telefone tiver mais de uma empresa, perguntar qual
         n = len(s.dados)
         intro = (f"Certo! Já anotei {n} informação(ões) da sua mensagem. " if n else "Certo! ") + \
