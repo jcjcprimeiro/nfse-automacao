@@ -18,7 +18,13 @@ de **produção restrita** (teste, sem valor fiscal). Produção exige `PERMITIR
 4. **Entrega**: DANFSe em PDF gerado a partir do XML autorizado (a rota oficial de DANFSe foi
    suspensa; leiaute na NT 008). *A fazer.*
 
-## WhatsApp: duas opções de atendimento
+## Canais de pedido
+
+Decisão do escritório (16/12/2026): oferecer **os dois canais**. O formulário web atende quem pede
+por e-mail (a resposta automática leva o link) e o WhatsApp atende quem pede pela conversa.
+Todos os pedidos caem na mesma fila de aprovação.
+
+### WhatsApp: duas formas de atender
 
 | | Opção A: formulário na conversa | Opção B: atendimento automático |
 |---|---|---|
@@ -27,9 +33,10 @@ de **produção restrita** (teste, sem valor fiscal). Produção exige `PERMITIR
 | Fornecedor | Só API oficial da Meta (WhatsApp Flows) | API oficial, Z-API ou Twilio |
 | Esforço | Menor | Maior (tratar respostas inesperadas) |
 
-Escolha em `WHATSAPP_MODO` (`formulario` ou `conversa`). As duas podem conviver: a conversa
+O modo padrão do WhatsApp é definido em `WHATSAPP_MODO` (`formulario` ou `conversa`); a conversa
 pode oferecer o formulário como atalho. Nas duas, nada é emitido sem aprovação do escritório.
-A simulação navegável das duas opções está em `docs/index.html`.
+Demonstrações automáticas: [WhatsApp](https://jcjcprimeiro.github.io/nfse-automacao/#demo-whatsapp) ·
+[formulário por e-mail](https://jcjcprimeiro.github.io/nfse-automacao/#demo-formulario).
 
 ### Opção A: formulário
 
