@@ -1,4 +1,5 @@
 """Escolhe por onde a nota sai: API nacional ou provedor, conforme o município."""
+import os
 import random
 from abc import ABC, abstractmethod
 
@@ -8,7 +9,10 @@ from .modelos import Pedido
 
 # Municípios que emitem pelo padrão nacional. Preencher com a carteira real do escritório
 # (consulta: gov.br/nfse > Municípios aderentes). Exemplos abaixo são só para teste.
-MUNICIPIOS_NACIONAL: set[str] = {"5208707", "5201108"}
+# Para o teste, defina MUNICIPIOS_NACIONAL=3550308,... no .env com o código do prestador.
+MUNICIPIOS_NACIONAL: set[str] = {
+    m.strip() for m in os.getenv("MUNICIPIOS_NACIONAL", "5208707,5201108").split(",") if m.strip()
+}
 
 
 class Emissor(ABC):

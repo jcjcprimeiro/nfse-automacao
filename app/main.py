@@ -2,7 +2,13 @@
 
 Rodar: uvicorn app.main:app --reload   (abre a documentação em /docs)
 """
+import os
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config, emissores, fila
@@ -11,6 +17,39 @@ from .whatsapp import webhook
 
 app = FastAPI(title="Emissão de NFS-e - Excelência Contábil (teste)")
 app.include_router(webhook.router)
+
+# O painel (docs/painel.html) pode falar com esta API de duas formas:
+# 1) aberto por aqui mesmo, em http://localhost:8000/painel/painel.html (mesma origem);
+# 2) aberto no GitHub Pages, chamando http://localhost:8000 (precisa do CORS abaixo).
+ORIGENS_PAINEL = os.getenv(
+    "PAINEL_ORIGENS", "https://jcjcprimeiro.github.io,http://localhost:8000,http://127.0.0.1:8000"
+).split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in ORIGENS_PAINEL if o.strip()],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+_DOCS = Path(__file__).resolve().parent.parent / "docs"
+if _DOCS.is_dir():
+    app.mount("/painel", StaticFiles(directory=_DOCS, html=True), name="painel")
+
+
+@app.get("/", include_in_schema=False)
+def inicio():
+    return RedirectResponse("/painel/painel.html")
+
+
+@app.get("/status")
+def status():
+    """O painel mostra isto para a equipe saber se está em simulação ou emitindo de verdade."""
+    cfg = config.carregar()
+    return {
+        "ambiente": cfg.ambiente,
+        "simulado": cfg.simulado,
+        "certificado_configurado": bool(cfg.cert_caminho and Path(cfg.cert_caminho).is_file()),
+        "municipios_nacional": sorted(emissores.MUNICIPIOS_NACIONAL),
+    }
 
 
 class Aprovacao(BaseModel):
@@ -24,6 +63,11 @@ class Devolucao(BaseModel):
 @app.post("/pedidos", response_model=Pedido)
 def criar(p: Pedido):
     return fila.novo(p)
+
+
+@app.get("/pedidos", response_model=list[Pedido])
+def listar():
+    return sorted(fila.PEDIDOS.values(), key=lambda p: p.id or 0, reverse=True)
 
 
 @app.get("/fila", response_model=list[Pedido])

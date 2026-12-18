@@ -9,6 +9,19 @@ de **produção restrita** (teste, sem valor fiscal). Produção exige `PERMITIR
 
 **Simulação navegável:** https://jcjcprimeiro.github.io/nfse-automacao/ (código em `docs/index.html`).
 
+**Painel da equipe:** https://jcjcprimeiro.github.io/nfse-automacao/painel.html (código em `docs/painel.html`).
+Leads, clientes, onboarding, fila de NFS-e, atendimento e tarefas dos departamentos fiscal,
+pessoal, contábil e societário. Funciona em simulação no navegador ou conectado a esta API.
+
+## Testar a emissão de verdade (produção restrita)
+
+1. `pip install -r requirements.txt` e `cp .env.example .env`.
+2. No `.env`: `MODO_SIMULADO=nao`, `NFSE_AMBIENTE=producao_restrita`, `CERT_A1_CAMINHO`,
+   `CERT_A1_SENHA` e o código IBGE do município do prestador em `MUNICIPIOS_NACIONAL`.
+3. `uvicorn app.main:app` e abra http://localhost:8000: o painel abre já conectado
+   (`GET /status` mostra ambiente, modo e se o certificado foi encontrado).
+4. Cadastre a empresa do certificado em Clientes, crie a nota, aprove e confira a chave de acesso.
+
 ## Fluxo
 
 1. **Pedido**: pelo WhatsApp (`/whatsapp/webhook`) ou formulário web (`POST /pedidos`).
