@@ -106,6 +106,22 @@ aceita as mensagens que o n8n repassa com o cabeçalho `X-N8N-Token`. Os fluxos 
 [`n8n/`](n8n/). Os clientes que podem pedir nota ficam em `clientes.json` (modelo em
 `clientes.exemplo.json`); o telefone é reconhecido com ou sem o nono dígito.
 
+## WhatsApp por QR code (Z-API)
+
+Para usar o número que o escritório já tem, sem cadastro na Meta: o celular lê o QR code da Z-API
+e o sistema passa a receber e responder por ele. Não é a API oficial: o número pode ser bloqueado
+pelo WhatsApp. Serve para teste e piloto.
+
+1. Na Z-API, crie a instância e leia o QR code com o WhatsApp do número.
+2. No `.env`: `WHATSAPP_CANAL=zapi`, `WHATSAPP_MODO=conversa`, `ZAPI_INSTANCIA`, `ZAPI_TOKEN`,
+   `ZAPI_CLIENT_TOKEN` e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
+3. Suba o sistema e o túnel (`cloudflared tunnel --url http://localhost:8000`).
+4. Na Z-API, em Webhooks, campo "Ao receber": `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
+
+Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes.json` e conversa comum.
+Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
+de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
+
 ## Certificados A1 (um por empresa)
 
 Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o

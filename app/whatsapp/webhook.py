@@ -70,6 +70,32 @@ async def receber(req: Request):
     return {"ok": True}
 
 
+@router.post("/zapi")
+async def receber_zapi(req: Request, token: str = Query("")):
+    """Webhook "Ao receber" da Z-API (número conectado por QR code).
+    Na Z-API, cadastre a URL: https://SEU-TUNEL/whatsapp/zapi?token=ZAPI_WEBHOOK_TOKEN"""
+    esperado = os.getenv("ZAPI_WEBHOOK_TOKEN", "")
+    if not esperado or not hmac.compare_digest(esperado, token):
+        raise HTTPException(401)
+    msg = mensagem_zapi(await req.json())
+    if msg:
+        tratar_mensagem(msg)
+    return {"ok": True}
+
+
+def mensagem_zapi(d: dict) -> dict | None:
+    """Converte o aviso da Z-API para o formato interno (o mesmo da Meta).
+    Ignora mensagens enviadas pelo próprio número, grupos, canais, status e o que não for texto."""
+    if d.get("type") != "ReceivedCallback" or d.get("fromMe") or d.get("isGroup") \
+            or d.get("isNewsletter") or d.get("broadcast") or d.get("isStatusReply"):
+        return None
+    texto = (d.get("text") or {}).get("message")
+    tel = "".join(c for c in str(d.get("phone", "")) if c.isdigit())
+    if not texto or not tel:
+        return None
+    return {"from": tel, "type": "text", "text": {"body": texto}}
+
+
 def extrair_mensagens(dados) -> list[dict]:
     """Aceita o evento completo da Meta, o objeto "value" (como o gatilho do n8n entrega)
     ou uma mensagem solta. Ignora avisos de entrega/leitura, que não têm "messages"."""
@@ -84,9 +110,22 @@ def extrair_mensagens(dados) -> list[dict]:
     return []
 
 
+def silencioso() -> bool:
+    """No número de verdade do escritório (Z-API por QR code), o robô não pode responder
+    a todo mundo: só fala com cliente cadastrado que pediu nota ou que já está num pedido."""
+    padrao = "sim" if os.getenv("WHATSAPP_CANAL") == "zapi" else "nao"
+    return os.getenv("WHATSAPP_SILENCIOSO", padrao) == "sim"
+
+
 def tratar_mensagem(msg: dict) -> None:
     tel = msg["from"]
     empresas = cadastro.empresas_do_telefone(tel)
+    texto = msg.get("text", {}).get("body", "") if msg.get("type") == "text" else ""
+    if silencioso():
+        if not empresas:
+            return  # contato que não é cliente: a equipe atende normalmente pelo celular
+        if msg.get("type") == "text" and tel not in conversa.SESSOES and not GATILHO.search(texto):
+            return  # conversa comum de cliente: não é pedido de nota
     if not empresas:
         canal().enviar_texto(tel, "Não encontrei seu cadastro. Vou passar para alguém da equipe falar com você.")
         return  # TODO: encaminhar para atendimento humano
