@@ -98,6 +98,16 @@ uvicorn app.main:app --reload    # documentação interativa em http://localhost
 pytest -q
 ```
 
+## Certificados A1 (um por empresa)
+
+Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o
+certificado pelo CNPJ do prestador e, antes de emitir, confere se ele existe, se não venceu e se o
+CNPJ do certificado é o da empresa. `GET /certificados` (e `python -m app.certificados`) mostra a
+situação de todos e avisa os que vencem em até 30 dias, sem expor chave nem senha.
+
+Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repositório:
+`12345678000190.pfx` e `12345678000190.senha`. Em produção, as senhas vão para um gerenciador de segredos.
+
 ## Antes de produção
 
 - Validar o XML contra o XSD oficial e conferir rotas e campos no manual da API (gov.br/nfse).
