@@ -98,6 +98,14 @@ uvicorn app.main:app --reload    # documentação interativa em http://localhost
 pytest -q
 ```
 
+## WhatsApp pelo n8n (versão de baixo custo)
+
+O n8n recebe e envia as mensagens do WhatsApp; o sistema cuida do pedido, da fila e da nota.
+Com `WHATSAPP_CANAL=n8n`, o sistema manda as respostas para o webhook do n8n (`N8N_URL_ENVIO`) e
+aceita as mensagens que o n8n repassa com o cabeçalho `X-N8N-Token`. Os fluxos prontos estão em
+[`n8n/`](n8n/). Os clientes que podem pedir nota ficam em `clientes.json` (modelo em
+`clientes.exemplo.json`); o telefone é reconhecido com ou sem o nono dígito.
+
 ## Certificados A1 (um por empresa)
 
 Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o

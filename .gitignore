@@ -7,3 +7,4 @@ __pycache__/
 *.pem
 saida/
 *.senha
+clientes.json

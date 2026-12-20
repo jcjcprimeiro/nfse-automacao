@@ -1,0 +1,65 @@
+{
+ "name": "NFS-e - receber WhatsApp",
+ "nodes": [
+  {
+   "parameters": {
+    "updates": [
+     "messages"
+    ]
+   },
+   "name": "WhatsApp Trigger",
+   "type": "n8n-nodes-base.whatsAppTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "credentials": {
+    "whatsAppTriggerApi": {
+     "id": "",
+     "name": "WhatsApp OAuth (Meta)"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://SEU-TUNEL.trycloudflare.com/whatsapp/webhook",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-N8N-Token",
+       "value": "troque-por-uma-senha-longa"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json) }}",
+    "options": {}
+   },
+   "name": "Enviar ao sistema de notas",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    260,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "WhatsApp Trigger": {
+   "main": [
+    [
+     {
+      "node": "Enviar ao sistema de notas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {}
+}

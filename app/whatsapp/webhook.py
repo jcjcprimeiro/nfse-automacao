@@ -49,7 +49,10 @@ def verificar(mode: str = Query(alias="hub.mode"), token: str = Query(alias="hub
     raise HTTPException(403)
 
 
-def _assinatura_ok(corpo: bytes, cabecalho: str | None) -> bool:
+def _assinatura_ok(corpo: bytes, cabecalho: str | None, token_n8n: str | None = None) -> bool:
+    n8n = os.getenv("N8N_TOKEN")
+    if n8n and token_n8n:  # mensagem repassada pelo n8n, que já validou a Meta
+        return hmac.compare_digest(n8n, token_n8n)
     segredo = os.getenv("WHATSAPP_APP_SECRET")
     if not segredo:  # só em desenvolvimento
         return os.getenv("MODO_SIMULADO", "sim") == "sim"
@@ -60,14 +63,25 @@ def _assinatura_ok(corpo: bytes, cabecalho: str | None) -> bool:
 @router.post("/webhook")
 async def receber(req: Request):
     corpo = await req.body()
-    if not _assinatura_ok(corpo, req.headers.get("X-Hub-Signature-256")):
+    if not _assinatura_ok(corpo, req.headers.get("X-Hub-Signature-256"), req.headers.get("X-N8N-Token")):
         raise HTTPException(401)
-    dados = json.loads(corpo)
-    for entry in dados.get("entry", []):
-        for ch in entry.get("changes", []):
-            for msg in ch.get("value", {}).get("messages", []):
-                tratar_mensagem(msg)
+    for msg in extrair_mensagens(json.loads(corpo)):
+        tratar_mensagem(msg)
     return {"ok": True}
+
+
+def extrair_mensagens(dados) -> list[dict]:
+    """Aceita o evento completo da Meta, o objeto "value" (como o gatilho do n8n entrega)
+    ou uma mensagem solta. Ignora avisos de entrega/leitura, que não têm "messages"."""
+    if isinstance(dados, list):
+        return [m for d in dados for m in extrair_mensagens(d)]
+    if "entry" in dados:
+        return [m for e in dados["entry"] for ch in e.get("changes", []) for m in ch.get("value", {}).get("messages", [])]
+    if "messages" in dados:
+        return list(dados["messages"])
+    if "from" in dados and "type" in dados:
+        return [dados]
+    return []
 
 
 def tratar_mensagem(msg: dict) -> None:
