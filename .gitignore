@@ -6,3 +6,5 @@ __pycache__/
 *.p12
 *.pem
 saida/
+*.senha
+clientes.json

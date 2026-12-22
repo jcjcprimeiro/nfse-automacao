@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config, emissores, fila
+from .certificados import CofreCertificados
 from .modelos import Pedido, Status
 from .whatsapp import webhook
 
@@ -47,9 +48,16 @@ def status():
     return {
         "ambiente": cfg.ambiente,
         "simulado": cfg.simulado,
-        "certificado_configurado": bool(cfg.cert_caminho and Path(cfg.cert_caminho).is_file()),
+        "certificado_configurado": bool(CofreCertificados.do_ambiente().listar()),
         "municipios_nacional": sorted(emissores.MUNICIPIOS_NACIONAL),
     }
+
+
+@app.get("/certificados")
+def certificados():
+    """Situação dos A1 de cada empresa (validade, CNPJ). Nunca devolve chave nem senha."""
+    cofre = CofreCertificados.do_ambiente()
+    return {"certificados": cofre.listar(), "atencao": cofre.vencendo()}
 
 
 class Aprovacao(BaseModel):

@@ -34,20 +34,25 @@ class EmissorSimulado(Emissor):
 
 
 class EmissorNacional(Emissor):
-    def __init__(self, cfg: Config):
-        from .assinatura import assinar_dps, carregar_a1
-        from .sefin import ClienteSefin
+    """Assina com o A1 da própria empresa (escolhido pelo CNPJ) e envia à Sefin Nacional."""
+
+    def __init__(self, cfg: Config, cofre=None):
+        from .assinatura import assinar_dps
+        from .certificados import CofreCertificados
 
         self.cfg = cfg
-        self.chave_pem, self.cert_pem = carregar_a1(cfg.cert_caminho, cfg.cert_senha)
+        self.cofre = cofre or CofreCertificados.do_ambiente()
         self._assinar = assinar_dps
-        self.cliente = ClienteSefin(cfg.url_sefin, self.chave_pem, self.cert_pem)
 
     def emitir(self, p: Pedido) -> dict:
-        if self.cliente.dps_existe(id_dps(p)):
+        from .sefin import ClienteSefin
+
+        chave_pem, cert_pem = self.cofre.carregar(p.prestador.cnpj)  # confere validade e CNPJ
+        cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
+        if cliente.dps_existe(id_dps(p)):
             raise RuntimeError("DPS já enviada; consulte antes de reenviar.")
-        dps = self._assinar(montar_dps(p, self.cfg.tp_amb), self.chave_pem, self.cert_pem)
-        return self.cliente.emitir(para_bytes(dps))
+        dps = self._assinar(montar_dps(p, self.cfg.tp_amb), chave_pem, cert_pem)
+        return cliente.emitir(para_bytes(dps))
 
 
 class EmissorProvedor(Emissor):
