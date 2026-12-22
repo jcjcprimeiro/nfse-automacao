@@ -350,7 +350,7 @@ function chaveFake(){let s='';for(let i=0;i<50;i++)s+=Math.floor(Math.random()*1
 let S;
 try{S=JSON.parse(localStorage.getItem(LS))}catch{}
 if(!S||S.v!==1)S=seed();
-if(location.protocol==='http:'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&!S.cfg.escolheu){S.cfg.modo='srv';S.cfg.url=location.origin}
+if((location.pathname.startsWith('/painel/')||location.protocol==='http:'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))&&!S.cfg.escolheu){S.cfg.modo='srv';S.cfg.url=location.origin}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch{}};
 const cli=id=>S.clientes.find(c=>c.id===id)||{razao:'(cliente não cadastrado)',cnpj:''};
 const P=id=>EQUIPE.find(p=>p.id===id)||{nome:id||'—',cor:'#64748b'};
@@ -368,11 +368,12 @@ async function api(path,opt={}){
   if(!r.ok){let m=r.status+'';try{const j=await r.json();m=typeof j.detail=='string'?j.detail:JSON.stringify(j.detail)}catch{}throw new Error(m)}
   return r.json();
 }
-const doPedido=p=>({id:p.id,cl:(S.clientes.find(c=>dig(c.cnpj)===dig(p.prestador.cnpj))||{}).id,prestador:p.prestador.razao_social,doc:p.tomador_documento,nome:p.tomador_nome,email:p.tomador_email,serv:p.servico.codigo_trib_nacional,valor:Number(p.valor),origem:p.origem,status:p.status,criado:p.criado_em,comp:p.competencia,aprovado:p.aprovado_por,chave:p.chave_acesso,xml:p.xml_nfse,motivo:p.motivo,srv:true});
+const doPedido=p=>({id:p.id,cl:(S.clientes.find(c=>dig(c.cnpj)===dig(p.prestador.cnpj))||{}).id,prestador:p.prestador.razao_social,doc:p.tomador_documento,nome:p.tomador_nome,email:p.tomador_email,serv:p.servico.codigo_trib_nacional,valor:Number(p.valor),origem:p.origem,status:p.status,criado:p.criado_em,comp:p.competencia,aprovado:p.aprovado_por,chave:p.chave_acesso,xml:p.xml_nfse,motivo:p.motivo,desc:p.servico.descricao,cnpj:p.prestador.cnpj,teste:p.teste,falhou:p.aviso_falhou,srv:true});
 async function syncSrv(silencioso){
   try{SRV.status=await api('/status');SRV.notas=(await api('/pedidos')).map(doPedido);SRV.ok=true;SRV.erro=''}
   catch(e){SRV.ok=false;SRV.erro=e.message==='Failed to fetch'?'Não encontrei o servidor nesse endereço. Ele está rodando?':e.message;if(!silencioso)toast('Servidor: '+SRV.erro)}
 }
+setInterval(async()=>{if(S.cfg.modo!=='srv'||document.hidden)return;const a=JSON.stringify([SRV.ok,SRV.notas]);await syncSrv(true);if(!$('#dlg').open&&location.hash==='#notas'&&JSON.stringify([SRV.ok,SRV.notas])!==a)render()},20000);
 const notas=()=>S.cfg.modo==='srv'?SRV.notas:S.notas;
 
 /* ---------- UI comum ---------- */
@@ -506,13 +507,13 @@ R.notas=()=>{
   const fs=F.nota||'aguardando_aprovacao';
   const lst=ns.filter(n=>fs=='todas'||n.status==fs);
   const srv=S.cfg.modo=='srv',st=SRV.status,c=s=>ns.filter(n=>n.status==s).length;
-  const modo=srv?(SRV.ok?`<div class="mode" style="--c:${st.simulado?'#E8B10A':'#12784A'}"><div><b>${st.simulado?'Servidor conectado, em modo simulado':st.ambiente=='producao'?'Servidor conectado em PRODUÇÃO: notas com valor fiscal':'Servidor conectado em produção restrita: teste oficial, sem valor fiscal'}</b><span class="sub">${esc(S.cfg.url)} · certificado ${st.certificado_configurado?'encontrado':'não encontrado'} · municípios na NFS-e Nacional: ${esc(st.municipios_nacional.join(', '))}</span></div><div class="row"><button class="btn alt sm" data-act="sync">Atualizar</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`
+  const modo=srv?(SRV.ok?`<div class="mode" style="--c:${st.simulado&&!st.manual?'#E8B10A':'#12784A'}"><div><b>${st.manual?'Servidor conectado: a equipe emite as notas no portal':st.simulado?'Servidor conectado, em modo simulado':st.ambiente=='producao'?'Servidor conectado em PRODUÇÃO: notas com valor fiscal':'Servidor conectado em produção restrita: teste oficial, sem valor fiscal'}</b><span class="sub">${esc(S.cfg.url)} · certificado ${st.certificado_configurado?'encontrado':'não encontrado'} · municípios na NFS-e Nacional: ${esc(st.municipios_nacional.join(', '))}</span></div><div class="row"><button class="btn alt sm" data-act="sync">Atualizar</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`
       :`<div class="mode" style="--c:#B3261E"><div><b>Servidor fora do ar</b><span class="sub">${esc(SRV.erro||'Ainda não conectei.')} Endereço: ${esc(S.cfg.url)}</span></div><div class="row"><button class="btn pri sm" data-act="sync">Tentar de novo</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`)
     :`<div class="mode" style="--c:#3FA9E0"><div><b>Modo demonstração</b><span class="sub">As notas desta tela são simuladas no navegador. Para emitir de verdade, conecte ao servidor com o certificado.</span></div><button class="btn pri sm" data-act="cfgSrv">Conectar ao servidor</button></div>`;
   return head('Notas fiscais','O cliente pede pelo WhatsApp ou pelo formulário, a equipe confere e aprova, e o sistema emite a NFS-e e devolve ao cliente.',`<button class="btn pri" data-act="novaNota">${ic('plus')}Nova nota</button>`)+modo+
   `<div class="flow"><div><span class="k">${ns.length}</span><small>1</small><b>Pedidos recebidos</b><small>WhatsApp ou formulário</small></div><div><span class="k">${c('aguardando_aprovacao')}</span><small>2</small><b>Conferir e aprovar</b><small>alguém da equipe</small></div><div><span class="k">${c('emitida')}</span><small>3</small><b>Emitida</b><small>NFS-e Nacional</small></div><div><span class="k">${c('devolvida')+c('erro')}</span><small>4</small><b>Devolvida ou erro</b><small>volta para o cliente corrigir</small></div></div>`+
   seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')],['todas','Todas',ns.length]],fs)+
-  tabela(['Nº','Prestador','Tomador','Serviço','Valor','Situação',''],lst.map(n=>`<tr><td>${n.id}</td><td>${esc(n.prestador||cli(n.cl).razao)}<span class="sub">pedido por ${n.origem=='whatsapp'?'WhatsApp':'formulário'} · ${br(n.criado)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${esc(servico(n.serv).desc)}</td><td><b>${brl(n.valor)}</b></td><td>${bN(n.status)}${n.motivo?`<span class="sub" style="color:var(--r);max-width:260px">${esc(n.motivo)}</span>`:''}</td><td class="act">${n.status=='aguardando_aprovacao'?`<div class="row" style="justify-content:flex-end"><button class="btn alt sm" data-devolver="${n.id}">Devolver</button><button class="btn ok sm" data-aprovar="${n.id}">${ic('check')}Aprovar e emitir</button></div>`:n.status=='emitida'?`<button class="btn alt sm" data-vernota="${n.id}">Ver nota</button>`:''}</td></tr>`),fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.')+
+  tabela(['Nº','Prestador','Tomador','Serviço','Valor','Situação',''],lst.map(n=>`<tr><td>${n.id}</td><td>${esc(n.prestador||cli(n.cl).razao)}<span class="sub">pedido por ${n.origem=='whatsapp'?'WhatsApp':'formulário'} · ${br(n.criado)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${esc(n.desc||servico(n.serv).desc)}</td><td><b>${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&n.status=='emitida'?'<span class="sub">teste, sem valor fiscal</span>':''}${n.falhou?'<span class="sub" style="color:var(--r);max-width:260px">O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.</span>':''}${n.motivo?`<span class="sub" style="color:var(--r);max-width:260px">${esc(n.motivo)}</span>`:''}</td><td class="act">${n.status=='aguardando_aprovacao'?`<div class="row" style="justify-content:flex-end"><button class="btn alt sm" data-devolver="${n.id}">Devolver</button><button class="btn ok sm" data-aprovar="${n.id}">${ic('check')}${srv&&st?.manual?'Registrar nota':'Aprovar e emitir'}</button></div>`:n.status=='emitida'?`<button class="btn alt sm" data-vernota="${n.id}">Ver nota</button>`:''}</td></tr>`),fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.')+
   `<details class="card" style="margin-top:16px" ${srv&&!(SRV.ok&&!SRV.status?.simulado)?'open':''}><summary style="cursor:pointer;min-height:40px;display:flex;align-items:center"><span><h2>Como fazer o teste de emissão de verdade</h2><span class="sub">Clique para ver o passo a passo</span></span></summary><ol class="steps">
 <li>No computador com o certificado A1, baixe o projeto do GitHub e instale: <code>pip install -r requirements.txt</code>.</li>
 <li>Copie <code>.env.example</code> para <code>.env</code> e preencha <code>MODO_SIMULADO=nao</code>, <code>NFSE_AMBIENTE=producao_restrita</code>, <code>CERT_A1_CAMINHO</code>, <code>CERT_A1_SENHA</code> e o código IBGE do município do prestador em <code>MUNICIPIOS_NACIONAL</code>.</li>
@@ -649,7 +650,16 @@ async function criarNota(n){
   }else{S.notas.push({id:++S.nseq,...n,status:'aguardando_aprovacao',criado:hoje()+'T'+new Date().toTimeString().slice(0,5),aprovado:'',chave:'',motivo:''});toast('Pedido na fila de aprovação.')}
   F.nota='aguardando_aprovacao';if(location.hash!='#notas')location.hash='#notas';else render();
 }
+function registrar(id){
+  const n=notas().find(x=>x.id==id),l=(t,v)=>`<b>${t}:</b> ${esc(v)}<br>`;
+  form(`Registrar nota do pedido ${n.id}`,[{id:'chave',label:'Chave de acesso (50 números)',full:1,attrs:'inputmode="numeric" autocomplete="off"',hint:'Deixe em branco só se o município não usa o padrão nacional.'}],v=>{
+    const ch=v.chave.replace(/\s/g,'');
+    if(ch&&!/^\d{50}$/.test(ch))return 'A chave tem 50 números. Confira ou deixe em branco.';
+    api(`/pedidos/${id}/registrar`,{method:'POST',body:JSON.stringify({funcionario:pessoa(S.eu),chave:ch})}).then(async r=>{await syncSrv(true);render();toast(r.aviso_falhou?'Nota registrada, mas o aviso não chegou ao cliente.':'Nota registrada. Agora envie o PDF ao cliente.')}).catch(e=>toast('Erro: '+e.message));
+  },{ok:'Já emiti, registrar',intro:`Emita a nota no Emissor Nacional com estes dados e cole a chave abaixo.<br><br>${l('Prestador',`${n.prestador} (${fmtDoc(n.cnpj)})`)}${l('Tomador',`${n.nome} (${fmtDoc(n.doc)})`)}${l('Código do serviço',n.serv)}${l('Descrição',n.desc)}${l('Valor',brl(n.valor))}${l('Competência',br(n.comp))}`});
+}
 async function aprovar(id){
+  if(S.cfg.modo=='srv'&&SRV.status?.manual)return registrar(id);
   const q=pessoa(S.eu);
   if(S.cfg.modo=='srv'){
     toast('Emitindo…');
@@ -669,7 +679,9 @@ function devolver(id){
   },{ok:'Devolver ao cliente'});
 }
 function verNota(id){
-  const n=notas().find(x=>x.id==id),c=cli(n.cl),s=servico(n.serv),d=$('#dlg');d.className='wide';
+  const n=notas().find(x=>x.id==id);
+  if(n.srv&&!n.xml){const d=$('#dlg');d.className='';d.innerHTML=`${dlgHead(`Nota ${n.id} · ${brl(n.valor)}`)}<div class="db"><p>${esc(n.prestador)} para ${esc(n.nome)} (${fmtDoc(n.doc)})<br>${esc(n.desc)}<br>Registrada por ${esc(n.aprovado||'—')}</p><p><b>Chave de acesso</b><br><code>${esc(n.chave||'não informada')}</code></p></div><div class="df"><button class="btn pri" data-act="fechar">Fechar</button></div>`;d.showModal();return}
+  const c=cli(n.cl),s=servico(n.serv),d=$('#dlg');d.className='wide';
   const t=dig(n.doc).length==14?'CNPJ':'CPF';
   const xml=n.xml||`<!-- demonstração: o XML real vem da Sefin Nacional -->\n<NFSe versao="1.00">\n  <infNFSe Id="NFS${n.chave}">\n    <emit><CNPJ>${dig(c.cnpj)}</CNPJ><xNome>${c.razao}</xNome></emit>\n    <toma><${t}>${dig(n.doc)}</${t}><xNome>${n.nome}</xNome></toma>\n    <serv><cTribNac>${s.cod}</cTribNac><xDescServ>${s.desc}</xDescServ></serv>\n    <valores><vServ>${Number(n.valor).toFixed(2)}</vServ></valores>\n  </infNFSe>\n</NFSe>`;
   d.innerHTML=`${dlgHead(`Nota ${n.id} · ${brl(n.valor)}`)}<div class="db"><p class="mut" style="margin-top:12px">${esc(n.prestador||c.razao)} para ${esc(n.nome)} (${fmtDoc(n.doc)}) · ${esc(s.desc)} · aprovada por ${esc(n.aprovado||'—')}</p><p><b>Chave de acesso</b><br><code>${esc(n.chave)}</code></p><pre>${esc(xml)}</pre></div><div class="df"><button class="btn alt" data-copy="1">Copiar XML</button><button class="btn pri" data-act="fechar">Fechar</button></div>`;

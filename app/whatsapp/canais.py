@@ -2,6 +2,7 @@
 fornecedor é trocar a classe.
 
 - CloudAPI: API oficial da Meta. Única que abre o formulário nativo (WhatsApp Flows).
+- N8N: o n8n recebe e envia as mensagens; o sistema só cuida do pedido e da nota.
 - ZApi e Twilio: alternativas. Sem Flows, mandam o link do formulário web.
 """
 import json
@@ -117,6 +118,31 @@ class Twilio(Canal):
         raise NotImplementedError("Twilio exige MediaUrl pública: publicar o arquivo e enviar o link")
 
 
+class N8N(Canal):
+    """Envia pelo n8n: o sistema chama um webhook do n8n e o n8n manda pelo WhatsApp.
+
+    Corpo enviado (JSON), com o cabeçalho X-N8N-Token:
+      {"tipo": "texto", "para": "55...", "texto": "..."}
+      {"tipo": "documento", "para": "55...", "nome": "NFS-e-1.xml", "mime": "text/xml",
+       "conteudo_base64": "...", "legenda": "..."}
+    """
+
+    def __init__(self, http: httpx.Client | None = None):
+        self.url = os.getenv("N8N_URL_ENVIO", "")
+        self.http = http or httpx.Client(headers={"X-N8N-Token": os.getenv("N8N_TOKEN", "")}, timeout=30)
+
+    def _post(self, corpo: dict) -> None:
+        self.http.post(self.url, json=corpo).raise_for_status()
+
+    def enviar_texto(self, para, texto):
+        self._post({"tipo": "texto", "para": para, "texto": texto})
+
+    def enviar_documento(self, para, nome, conteudo, mime, legenda=""):
+        import base64
+        self._post({"tipo": "documento", "para": para, "nome": nome, "mime": mime,
+                    "conteudo_base64": base64.b64encode(conteudo).decode(), "legenda": legenda})
+
+
 class CanalMemoria(Canal):
     """Guarda as mensagens em vez de enviar. Para testes e modo simulado."""
     suporta_flow = True
@@ -135,5 +161,5 @@ class CanalMemoria(Canal):
 
 
 def criar_canal() -> Canal:
-    return {"cloud": CloudAPI, "zapi": ZApi, "twilio": Twilio, "memoria": CanalMemoria}[
+    return {"cloud": CloudAPI, "zapi": ZApi, "twilio": Twilio, "n8n": N8N, "memoria": CanalMemoria}[
         os.getenv("WHATSAPP_CANAL", "memoria")]()

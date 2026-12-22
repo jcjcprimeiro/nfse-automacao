@@ -1,0 +1,155 @@
+{
+ "name": "NFS-e - enviar WhatsApp",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "nfse-envio",
+    "authentication": "headerAuth",
+    "responseMode": "onReceived",
+    "options": {}
+   },
+   "name": "Webhook do sistema",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "",
+     "name": "Token do sistema de notas"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "string": [
+      {
+       "value1": "={{ $json.body.tipo }}",
+       "value2": "texto"
+      }
+     ]
+    }
+   },
+   "name": "É texto?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 1,
+   "position": [
+    240,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "send",
+    "phoneNumberId": "SEU_PHONE_NUMBER_ID",
+    "recipientPhoneNumber": "={{ $json.body.para }}",
+    "textBody": "={{ $json.body.texto }}",
+    "additionalFields": {}
+   },
+   "name": "Enviar texto",
+   "type": "n8n-nodes-base.whatsApp",
+   "typeVersion": 1,
+   "position": [
+    480,
+    -100
+   ],
+   "credentials": {
+    "whatsAppApi": {
+     "id": "",
+     "name": "WhatsApp (Meta)"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "toBinary",
+    "sourceProperty": "body.conteudo_base64",
+    "options": {
+     "fileName": "={{ $json.body.nome }}",
+     "mimeType": "={{ $json.body.mime }}"
+    }
+   },
+   "name": "Montar arquivo",
+   "type": "n8n-nodes-base.convertToFile",
+   "typeVersion": 1.1,
+   "position": [
+    480,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "send",
+    "phoneNumberId": "SEU_PHONE_NUMBER_ID",
+    "recipientPhoneNumber": "={{ $('Webhook do sistema').item.json.body.para }}",
+    "messageType": "document",
+    "mediaPath": "useMedian8n",
+    "mediaPropertyName": "data",
+    "additionalFields": {
+     "mediaFilename": "={{ $('Webhook do sistema').item.json.body.nome }}",
+     "mediaCaption": "={{ $('Webhook do sistema').item.json.body.legenda }}"
+    }
+   },
+   "name": "Enviar documento",
+   "type": "n8n-nodes-base.whatsApp",
+   "typeVersion": 1,
+   "position": [
+    720,
+    100
+   ],
+   "credentials": {
+    "whatsAppApi": {
+     "id": "",
+     "name": "WhatsApp (Meta)"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Webhook do sistema": {
+   "main": [
+    [
+     {
+      "node": "É texto?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "É texto?": {
+   "main": [
+    [
+     {
+      "node": "Enviar texto",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Montar arquivo",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Montar arquivo": {
+   "main": [
+    [
+     {
+      "node": "Enviar documento",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {}
+}

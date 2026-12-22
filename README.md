@@ -98,10 +98,58 @@ uvicorn app.main:app --reload    # documentação interativa em http://localhost
 pytest -q
 ```
 
+## WhatsApp pelo n8n (versão de baixo custo)
+
+O n8n recebe e envia as mensagens do WhatsApp; o sistema cuida do pedido, da fila e da nota.
+Com `WHATSAPP_CANAL=n8n`, o sistema manda as respostas para o webhook do n8n (`N8N_URL_ENVIO`) e
+aceita as mensagens que o n8n repassa com o cabeçalho `X-N8N-Token`. Os fluxos prontos estão em
+[`n8n/`](n8n/). Os clientes que podem pedir nota ficam em `clientes.json` (modelo em
+`clientes.exemplo.json`); o telefone é reconhecido com ou sem o nono dígito.
+
+## WhatsApp por QR code (Z-API)
+
+Para usar o número que o escritório já tem, sem cadastro na Meta: o celular lê o QR code da Z-API
+e o sistema passa a receber e responder por ele. Não é a API oficial: o número pode ser bloqueado
+pelo WhatsApp. Serve para teste e piloto.
+
+1. Na Z-API, crie a instância e leia o QR code com o WhatsApp do número.
+2. No `.env`: `WHATSAPP_CANAL=zapi`, `WHATSAPP_MODO=conversa`, `ZAPI_INSTANCIA`, `ZAPI_TOKEN`,
+   `ZAPI_CLIENT_TOKEN` e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
+3. Suba o sistema e o túnel (`cloudflared tunnel --url http://localhost:8000`).
+4. Na Z-API, em Webhooks, campo "Ao receber": `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
+
+Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes.json` e conversa comum.
+Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
+de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
+
+## Piloto com emissão manual
+
+Para começar antes de validar a emissão automática: o robô recebe e confirma o pedido, e a equipe
+emite a nota. No `.env`:
+
+- `EMISSAO_MODO=manual`: no painel, a equipe abre o pedido, emite no Emissor Nacional, cola a chave em
+  "Registrar nota" e o cliente é avisado. O PDF é enviado pela equipe na conversa.
+- `DADOS_ARQUIVO=dados/pedidos.db`: pedidos e numeração sobrevivem a uma reinicialização. Conversas pela
+  metade não: o cliente escreve "emitir nota" de novo.
+- `PAINEL_SENHA`: obrigatória para abrir o painel pelo túnel ou servidor. Use sempre HTTPS.
+- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`).
+
+Notas feitas em simulação ou produção restrita avisam o cliente que são teste, sem valor fiscal.
+Limite atual: se um telefone tiver mais de uma empresa, o robô usa a primeira.
+
+## Certificados A1 (um por empresa)
+
+Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o
+certificado pelo CNPJ do prestador e, antes de emitir, confere se ele existe, se não venceu e se o
+CNPJ do certificado é o da empresa. `GET /certificados` (e `python -m app.certificados`) mostra a
+situação de todos e avisa os que vencem em até 30 dias, sem expor chave nem senha.
+
+Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repositório:
+`12345678000190.pfx` e `12345678000190.senha`. Em produção, as senhas vão para um gerenciador de segredos.
+
 ## Antes de produção
 
 - Validar o XML contra o XSD oficial e conferir rotas e campos no manual da API (gov.br/nfse).
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
-- Trocar o armazenamento em memória por banco de dados e registrar quem aprovou cada nota.
 - Gerar o DANFSe e enviar por e-mail/WhatsApp.
 - Integrar com o ERP do escritório.

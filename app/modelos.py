@@ -45,3 +45,5 @@ class Pedido(BaseModel):
     chave_acesso: str | None = None
     xml_nfse: str | None = None
     motivo: str | None = None
+    teste: bool = False  # emitida em simulação ou produção restrita: sem valor fiscal
+    aviso_falhou: bool = False  # a nota saiu, mas a mensagem ao cliente não foi entregue

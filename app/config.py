@@ -17,6 +17,7 @@ class Config:
     cert_caminho: str | None
     cert_senha: str | None
     provedor_alternativo: str
+    manual: bool = False  # a equipe emite no portal e registra aqui
 
     @property
     def url_sefin(self) -> str:
@@ -39,4 +40,5 @@ def carregar() -> Config:
         cert_caminho=os.getenv("CERT_A1_CAMINHO"),
         cert_senha=os.getenv("CERT_A1_SENHA"),
         provedor_alternativo=os.getenv("PROVEDOR_ALTERNATIVO", "focus"),
+        manual=os.getenv("EMISSAO_MODO", "automatica") == "manual",
     )

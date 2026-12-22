@@ -9,6 +9,7 @@ trocar `extrair` por uma chamada a um modelo de linguagem (ex.: Claude) que devo
 os mesmos campos; o restante do fluxo não muda.
 """
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -41,7 +42,7 @@ def extrair(texto: str) -> dict:
         d["tomador_documento"] = _dig(m.group(1))
     if m := RE_VALOR.search(texto):
         d["valor"] = _valor(m.group(1) or m.group(2))
-    if re.search(r"consult|assessor", texto, re.I):
+    if "170101" in cadastro.SERVICOS and re.search(r"consult|assessor", texto, re.I):
         d["servico"] = "170101"
     return {k: v for k, v in d.items() if v}
 
@@ -51,9 +52,19 @@ class Sessao:
     empresa: Prestador
     dados: dict = field(default_factory=dict)
     etapa: str = ""
+    visto_em: float = field(default_factory=time.monotonic)
 
 
 SESSOES: dict[str, Sessao] = {}  # trocar por Redis/banco: expira após inatividade
+VALIDADE = 2 * 60 * 60  # segundos: pedido abandonado não pode prender as conversas seguintes
+
+
+def limpar_vencidas() -> None:
+    limite = time.monotonic() - VALIDADE
+    for tel in [t for t, s in SESSOES.items() if s.visto_em < limite]:
+        SESSOES.pop(tel, None)
+
+
 SERVICOS_LISTA = list(cadastro.SERVICOS.items())
 
 
@@ -75,6 +86,10 @@ def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
         intro = (f"Certo! Já anotei {n} informação(ões) da sua mensagem. " if n else "Certo! ") + \
                 f"Vou emitir pela {s.empresa.razao_social}."
         return [intro, *_proxima(s)]
+    s.visto_em = time.monotonic()
+    if re.search(r"\b(atendente|humano)\b", t, re.I):
+        SESSOES.pop(tel, None)
+        return ["Certo, parei o pedido. Alguém da equipe continua com você por aqui."]
     erro = _guardar(s, t)
     if erro:
         return [erro]

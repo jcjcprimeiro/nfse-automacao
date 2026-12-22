@@ -49,7 +49,10 @@ def verificar(mode: str = Query(alias="hub.mode"), token: str = Query(alias="hub
     raise HTTPException(403)
 
 
-def _assinatura_ok(corpo: bytes, cabecalho: str | None) -> bool:
+def _assinatura_ok(corpo: bytes, cabecalho: str | None, token_n8n: str | None = None) -> bool:
+    n8n = os.getenv("N8N_TOKEN")
+    if n8n and token_n8n:  # mensagem repassada pelo n8n, que já validou a Meta
+        return hmac.compare_digest(n8n, token_n8n)
     segredo = os.getenv("WHATSAPP_APP_SECRET")
     if not segredo:  # só em desenvolvimento
         return os.getenv("MODO_SIMULADO", "sim") == "sim"
@@ -60,19 +63,70 @@ def _assinatura_ok(corpo: bytes, cabecalho: str | None) -> bool:
 @router.post("/webhook")
 async def receber(req: Request):
     corpo = await req.body()
-    if not _assinatura_ok(corpo, req.headers.get("X-Hub-Signature-256")):
+    if not _assinatura_ok(corpo, req.headers.get("X-Hub-Signature-256"), req.headers.get("X-N8N-Token")):
         raise HTTPException(401)
-    dados = json.loads(corpo)
-    for entry in dados.get("entry", []):
-        for ch in entry.get("changes", []):
-            for msg in ch.get("value", {}).get("messages", []):
-                tratar_mensagem(msg)
+    for msg in extrair_mensagens(json.loads(corpo)):
+        tratar_mensagem(msg)
     return {"ok": True}
+
+
+@router.post("/zapi")
+async def receber_zapi(req: Request, token: str = Query("")):
+    """Webhook "Ao receber" da Z-API (número conectado por QR code).
+    Na Z-API, cadastre a URL: https://SEU-TUNEL/whatsapp/zapi?token=ZAPI_WEBHOOK_TOKEN"""
+    esperado = os.getenv("ZAPI_WEBHOOK_TOKEN", "")
+    if not esperado or not hmac.compare_digest(esperado, token):
+        raise HTTPException(401)
+    msg = mensagem_zapi(await req.json())
+    if msg:
+        tratar_mensagem(msg)
+    return {"ok": True}
+
+
+def mensagem_zapi(d: dict) -> dict | None:
+    """Converte o aviso da Z-API para o formato interno (o mesmo da Meta).
+    Ignora mensagens enviadas pelo próprio número, grupos, canais, status e o que não for texto."""
+    if d.get("type") != "ReceivedCallback" or d.get("fromMe") or d.get("isGroup") \
+            or d.get("isNewsletter") or d.get("broadcast") or d.get("isStatusReply"):
+        return None
+    texto = (d.get("text") or {}).get("message")
+    tel = "".join(c for c in str(d.get("phone", "")) if c.isdigit())
+    if not texto or not tel:
+        return None
+    return {"from": tel, "type": "text", "text": {"body": texto}}
+
+
+def extrair_mensagens(dados) -> list[dict]:
+    """Aceita o evento completo da Meta, o objeto "value" (como o gatilho do n8n entrega)
+    ou uma mensagem solta. Ignora avisos de entrega/leitura, que não têm "messages"."""
+    if isinstance(dados, list):
+        return [m for d in dados for m in extrair_mensagens(d)]
+    if "entry" in dados:
+        return [m for e in dados["entry"] for ch in e.get("changes", []) for m in ch.get("value", {}).get("messages", [])]
+    if "messages" in dados:
+        return list(dados["messages"])
+    if "from" in dados and "type" in dados:
+        return [dados]
+    return []
+
+
+def silencioso() -> bool:
+    """No número de verdade do escritório (Z-API por QR code), o robô não pode responder
+    a todo mundo: só fala com cliente cadastrado que pediu nota ou que já está num pedido."""
+    padrao = "sim" if os.getenv("WHATSAPP_CANAL") == "zapi" else "nao"
+    return os.getenv("WHATSAPP_SILENCIOSO", padrao) == "sim"
 
 
 def tratar_mensagem(msg: dict) -> None:
     tel = msg["from"]
     empresas = cadastro.empresas_do_telefone(tel)
+    texto = msg.get("text", {}).get("body", "") if msg.get("type") == "text" else ""
+    conversa.limpar_vencidas()
+    if silencioso():
+        if not empresas:
+            return  # contato que não é cliente: a equipe atende normalmente pelo celular
+        if msg.get("type") == "text" and tel not in conversa.SESSOES and not GATILHO.search(texto):
+            return  # conversa comum de cliente: não é pedido de nota
     if not empresas:
         canal().enviar_texto(tel, "Não encontrei seu cadastro. Vou passar para alguém da equipe falar com você.")
         return  # TODO: encaminhar para atendimento humano
@@ -126,7 +180,15 @@ def avisar_emissao(p: Pedido) -> None:
         return
     tel = p.telefone_whatsapp
     if p.status.value == "emitida":
-        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida. Chave: {p.chave_acesso}")
+        if p.teste:
+            canal().enviar_texto(tel, f"TESTE, sem valor fiscal: o pedido nº {p.id} passou por todo o fluxo. "
+                                      "Nenhuma nota de verdade foi emitida.")
+            if p.xml_nfse:
+                canal().enviar_documento(tel, f"TESTE-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
+            return
+        chave = f" Chave: {p.chave_acesso}" if p.chave_acesso else ""
+        pdf = "" if p.xml_nfse else " A equipe já envia o PDF por aqui."
+        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida.{chave}{pdf}")
         if p.xml_nfse:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
         # TODO: enviar também o PDF do DANFSe quando a geração estiver pronta
