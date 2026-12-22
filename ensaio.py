@@ -33,13 +33,13 @@ def telefone(txt: str) -> str | None:
     return t if t.startswith("55") and len(t) in (12, 13) else None
 
 
-def montar_env(instancia: str, token: str, client_token: str) -> str:
+def montar_env(canal: str, token: str, secreta: str) -> str:
     return "\n".join([
         "# Criado pelo ensaio.py. Tem senhas: não envie este arquivo a ninguém.",
         "NFSE_AMBIENTE=producao_restrita", "PERMITIR_PRODUCAO=nao", "MODO_SIMULADO=sim",
         "EMISSAO_MODO=automatica", "DADOS_ARQUIVO=dados/ensaio.db",
         "WHATSAPP_CANAL=zapi", "WHATSAPP_MODO=conversa",
-        f"ZAPI_INSTANCIA={instancia}", f"ZAPI_TOKEN={token}", f"ZAPI_CLIENT_TOKEN={client_token}",
+        f"ZAPI_INSTANCIA={canal}", f"ZAPI_TOKEN={token}", f"ZAPI_SECRET_KEY={secreta}",
         f"ZAPI_WEBHOOK_TOKEN={secrets.token_urlsafe(24)}", "CLIENTES_ARQUIVO=clientes.json", ""])
 
 
@@ -59,16 +59,16 @@ def perguntar(rotulo: str, validar) -> str:
 
 def configurar() -> None:
     def chave(t):
-        return t if re.fullmatch(r"[A-Za-z0-9_-]{8,}", t) else None
+        return t if re.fullmatch(r"[A-Za-z0-9._~+/=:-]{8,}", t) else None
     print("\nCopie estes dados do painel da Z-API e cole aqui.\n")
-    inst = perguntar("ID da instância", chave)
-    tok = perguntar("Token da instância", chave)
-    cli = perguntar("Client-Token (menu Segurança)", chave)
+    inst = perguntar("ID do canal", chave)
+    tok = perguntar("Token do canal", chave)
+    sec = perguntar("Secret Key (menu Segurança, Chaves de API)", chave)
     tel = perguntar("Celular que vai fazer o papel do cliente, com DDD (não pode ser o que leu o QR code)", telefone)
     gravar_privado(CLIENTES, json.dumps([{
         "telefone": tel, "cnpj": "12345678000190", "razao_social": "Empresa de Teste Ltda",
         "municipio_ibge": "3550308", "regime": "simples_nacional"}], ensure_ascii=False, indent=1))
-    gravar_privado(ENV, montar_env(inst, tok, cli))
+    gravar_privado(ENV, montar_env(inst, tok, sec))
 
 
 def cloudflared() -> str:
@@ -99,15 +99,26 @@ def cloudflared() -> str:
 
 
 def cadastrar_webhook(cfg: dict, url: str, http: httpx.Client | None = None) -> str | None:
-    """Coloca o endereço no campo "Ao receber" da Z-API. Devolve o motivo se não der certo."""
+    """Manda a Z-API Omni avisar este endereço a cada mensagem recebida. Devolve o motivo se não der certo.
+    O endereço do túnel muda a cada vez: guarda o id do webhook no .env para atualizar em vez de criar outro."""
     http = http or httpx.Client(timeout=20)
-    base = f"https://api.z-api.io/instances/{cfg['ZAPI_INSTANCIA']}/token/{cfg['ZAPI_TOKEN']}"
+    base = f"https://api.omni.z-api.io/v1/channels/{cfg['ZAPI_INSTANCIA']}/webhooks"
+    cab = {"Authorization": f"Bearer {cfg['ZAPI_SECRET_KEY']}"}
+    corpo = {"url": url, "events": ["MESSAGE_RECEIVED"], "payloadFormat": "Z_API"}
     try:
-        r = http.put(f"{base}/update-webhook-received", json={"value": url},
-                     headers={"Client-Token": cfg["ZAPI_CLIENT_TOKEN"]})
-        if r.status_code < 300 and r.json().get("value") is True:
-            return None
-        return f"a Z-API respondeu {r.status_code}: {r.text[:200]}"
+        if antigo := cfg.get("ZAPI_WEBHOOK_ID"):
+            r = http.patch(f"{base}/{antigo}", json={**corpo, "status": "ENABLED"}, headers=cab)
+            if r.status_code < 300:
+                return None
+            if r.status_code != 404:
+                return f"a Z-API respondeu {r.status_code}: {r.text[:200]}"
+        r = http.post(base, json=corpo, headers=cab)
+        if r.status_code >= 300:
+            return f"a Z-API respondeu {r.status_code}: {r.text[:200]}"
+        if novo := r.json().get("id"):
+            linhas = [x for x in ENV.read_text(encoding="utf-8").splitlines() if not x.startswith("ZAPI_WEBHOOK_ID=")]
+            gravar_privado(ENV, "\n".join([*linhas, f"ZAPI_WEBHOOK_ID={novo}", ""]))
+        return None
     except (httpx.HTTPError, ValueError) as e:
         return f"não consegui falar com a Z-API ({type(e).__name__})"
 
@@ -136,8 +147,8 @@ def main() -> int:
         configurar()
     from dotenv import dotenv_values
     cfg = dotenv_values(ENV)
-    if cfg.get("WHATSAPP_CANAL") != "zapi" or not cfg.get("ZAPI_WEBHOOK_TOKEN"):
-        print("O arquivo .env desta pasta não é o do ensaio. Rode numa pasta separada.")
+    if not all(cfg.get(k) for k in ("ZAPI_INSTANCIA", "ZAPI_TOKEN", "ZAPI_SECRET_KEY", "ZAPI_WEBHOOK_TOKEN")):
+        print("O arquivo .env desta pasta não é o do ensaio com a Z-API Omni. Rode: bash ensaio.sh --refazer")
         return 1
     procs = []
     try:
@@ -168,7 +179,7 @@ def main() -> int:
         endereco = f"{estado['url']}/whatsapp/zapi?token={cfg['ZAPI_WEBHOOK_TOKEN']}"
         if erro := cadastrar_webhook(cfg, endereco):
             print(f"\nATENÇÃO: não cadastrei o endereço sozinho: {erro}")
-            print(f'Cole você mesmo na Z-API, em Webhooks, campo "Ao receber":\n{endereco}')
+            print(f'Cole você mesmo no painel da Z-API, em Webhooks, evento de mensagem recebida, formato Z-API:\n{endereco}')
             print("Depois de colar e salvar, continue.")
         else:
             print("\nEndereço cadastrado na Z-API.")

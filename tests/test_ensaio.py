@@ -4,7 +4,7 @@ import httpx
 
 import ensaio
 
-CFG = {"ZAPI_INSTANCIA": "INST", "ZAPI_TOKEN": "TOK", "ZAPI_CLIENT_TOKEN": "CLI"}
+CFG = {"ZAPI_INSTANCIA": "INST", "ZAPI_TOKEN": "TOK", "ZAPI_SECRET_KEY": "SEC"}
 
 
 def test_telefone():
@@ -15,19 +15,28 @@ def test_telefone():
 
 def test_env_e_simulado():
     env = ensaio.montar_env("a", "b", "c")
-    assert "MODO_SIMULADO=sim" in env and "PERMITIR_PRODUCAO=nao" in env and "ZAPI_CLIENT_TOKEN=c\n" in env
+    assert "MODO_SIMULADO=sim" in env and "PERMITIR_PRODUCAO=nao" in env and "ZAPI_SECRET_KEY=c\n" in env
 
 
-def test_cadastra_webhook():
+def test_cadastra_e_depois_atualiza_webhook(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("A=1\n")
+    monkeypatch.setattr(ensaio, "ENV", env)
     vistos = []
 
     def z(r):
         vistos.append(r)
-        return httpx.Response(200, json={"value": True})
-    assert ensaio.cadastrar_webhook(CFG, "https://x/y", httpx.Client(transport=httpx.MockTransport(z))) is None
-    assert vistos[0].method == "PUT" and vistos[0].headers["client-token"] == "CLI"
-    assert vistos[0].url.path == "/instances/INST/token/TOK/update-webhook-received"
-    assert json.loads(vistos[0].content) == {"value": "https://x/y"}
+        return httpx.Response(201 if r.method == "POST" else 200, json={"id": "W1"})
+    http = httpx.Client(transport=httpx.MockTransport(z))
+    assert ensaio.cadastrar_webhook(CFG, "https://x/y", http) is None
+    assert env.read_text() == "A=1\nZAPI_WEBHOOK_ID=W1\n"
+    assert ensaio.cadastrar_webhook({**CFG, "ZAPI_WEBHOOK_ID": "W1"}, "https://x/z", http) is None
+    assert [(r.method, str(r.url)) for r in vistos] == [
+        ("POST", "https://api.omni.z-api.io/v1/channels/INST/webhooks"),
+        ("PATCH", "https://api.omni.z-api.io/v1/channels/INST/webhooks/W1")]
+    assert vistos[0].headers["authorization"] == "Bearer SEC"
+    assert json.loads(vistos[0].content) == {
+        "url": "https://x/y", "events": ["MESSAGE_RECEIVED"], "payloadFormat": "Z_API"}
 
 
 def test_webhook_recusado_explica():

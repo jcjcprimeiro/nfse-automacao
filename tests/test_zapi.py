@@ -67,3 +67,14 @@ def test_canal_zapi_envia_texto():
     t = httpx.MockTransport(lambda r: pedidos.append(r) or httpx.Response(200, json={}))
     ZApi(httpx.Client(transport=t, base_url="https://api.z-api.io/instances/X/token/Y")).enviar_texto(CLIENTE, "olá")
     assert pedidos[0].url.path.endswith("/send-text")
+
+
+def test_canal_zapi_escolhe_endereco_da_conta(monkeypatch):
+    monkeypatch.setenv("ZAPI_INSTANCIA", "C")
+    monkeypatch.setenv("ZAPI_TOKEN", "T")
+    monkeypatch.setenv("ZAPI_SECRET_KEY", "S")
+    omni = ZApi().http
+    assert str(omni.base_url).startswith("https://zapi.omni.z-api.io/channels/C/token/T")
+    assert omni.headers["authorization"] == "Bearer S"
+    monkeypatch.delenv("ZAPI_SECRET_KEY")
+    assert str(ZApi().http.base_url).startswith("https://api.z-api.io/instances/C/token/T")
