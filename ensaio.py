@@ -123,6 +123,17 @@ def cadastrar_webhook(cfg: dict, url: str, http: httpx.Client | None = None) -> 
         return f"não consegui falar com a Z-API ({type(e).__name__})"
 
 
+def cadastrar_com_espera(cfg: dict, url: str, tentativas: int = 8, pausa: float = 15) -> str | None:
+    """O endereço do túnel é novo e a Z-API recusa enquanto o DNS dele não se espalha: tenta por uns 2 minutos."""
+    for i in range(tentativas):
+        erro = cadastrar_webhook(cfg, url)
+        if not erro or "must resolve" not in erro or i == tentativas - 1:
+            return erro
+        if i == 0:
+            print("Esperando o endereço novo ficar visível para a Z-API (pode levar 2 minutos)...")
+        time.sleep(pausa)
+
+
 def esperar(cond, segundos: float) -> bool:
     fim = time.monotonic() + segundos
     while time.monotonic() < fim:
@@ -177,7 +188,8 @@ def main() -> int:
             print("O túnel não abriu. Confira a internet e rode de novo.")
             return 1
         endereco = f"{estado['url']}/whatsapp/zapi?token={cfg['ZAPI_WEBHOOK_TOKEN']}"
-        if erro := cadastrar_webhook(cfg, endereco):
+        time.sleep(10)  # evita que a Z-API guarde a resposta "não existe" do endereço recém-criado
+        if erro := cadastrar_com_espera(cfg, endereco):
             print(f"\nATENÇÃO: não cadastrei o endereço sozinho: {erro}")
             print(f'Cole você mesmo no painel da Z-API, em Webhooks, evento de mensagem recebida, formato Z-API:\n{endereco}')
             print("Depois de colar e salvar, continue.")

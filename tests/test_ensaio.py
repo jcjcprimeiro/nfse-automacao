@@ -42,3 +42,12 @@ def test_cadastra_e_depois_atualiza_webhook(tmp_path, monkeypatch):
 def test_webhook_recusado_explica():
     t = httpx.MockTransport(lambda r: httpx.Response(403, text="null not allowed"))
     assert "null not allowed" in ensaio.cadastrar_webhook(CFG, "https://x", httpx.Client(transport=t))
+
+
+def test_espera_o_endereco_do_tunel(monkeypatch):
+    respostas = ["a Z-API respondeu 400: the host must resolve only to public addresses", None]
+    monkeypatch.setattr(ensaio, "cadastrar_webhook", lambda cfg, url: respostas.pop(0))
+    assert ensaio.cadastrar_com_espera(CFG, "https://x", pausa=0) is None
+    respostas[:] = ["a Z-API respondeu 401: chave", None]
+    assert "401" in ensaio.cadastrar_com_espera(CFG, "https://x", pausa=0)
+    assert len(respostas) == 1
