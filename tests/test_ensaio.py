@@ -51,3 +51,16 @@ def test_espera_o_endereco_do_tunel(monkeypatch):
     respostas[:] = ["a Z-API respondeu 401: chave", None]
     assert "401" in ensaio.cadastrar_com_espera(CFG, "https://x", pausa=0)
     assert len(respostas) == 1
+
+
+def test_inclui_outro_celular_sem_perder_o_primeiro(tmp_path, monkeypatch):
+    monkeypatch.setattr(ensaio, "CLIENTES", tmp_path / "clientes.json")
+    ensaio.gravar_clientes([ensaio.cliente_teste("5511988887777")])
+    monkeypatch.setattr("builtins.input", lambda _: "(11) 97777-6666")
+    ensaio.incluir_celular()
+    ensaio.incluir_celular()
+    from app import cadastro
+    monkeypatch.setattr(cadastro, "EMPRESAS_POR_TELEFONE", {})
+    cadastro.carregar_arquivo(str(ensaio.CLIENTES))
+    assert len(json.loads(ensaio.CLIENTES.read_text())) == 2
+    assert cadastro.empresas_do_telefone("5511988887777") and cadastro.empresas_do_telefone("5511977776666")

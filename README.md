@@ -126,6 +126,7 @@ de um pedido. O resto continua sendo atendido pela equipe no celular, como sempr
 
 `bash ensaio.sh` instala tudo, pergunta os dados da Z-API, abre o túnel, cadastra o endereço na Z-API e
 abre o painel. As notas são simuladas. Precisa do Python 3.12 ou 3.13 e de um segundo celular.
+`bash ensaio.sh --outro-celular` inclui mais um celular no papel de cliente.
 
 ## Piloto com emissão manual
 

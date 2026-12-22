@@ -57,6 +57,23 @@ def perguntar(rotulo: str, validar) -> str:
         print("  Não reconheci. Confira e tente de novo.")
 
 
+def cliente_teste(tel: str) -> dict:
+    return {"telefone": tel, "cnpj": "12345678000190", "razao_social": "Empresa de Teste Ltda",
+            "municipio_ibge": "3550308", "regime": "simples_nacional"}
+
+
+def gravar_clientes(lista: list[dict]) -> None:
+    gravar_privado(CLIENTES, json.dumps(lista, ensure_ascii=False, indent=1))
+
+
+def incluir_celular() -> None:
+    """Mais um celular no papel de cliente, sem perguntar as chaves de novo."""
+    tel = perguntar("Outro celular que vai fazer o papel do cliente, com DDD", telefone)
+    lista = json.loads(CLIENTES.read_text(encoding="utf-8")) if CLIENTES.exists() else []
+    if all(c["telefone"] != tel for c in lista):
+        gravar_clientes([*lista, cliente_teste(tel)])
+
+
 def configurar() -> None:
     def chave(t):
         return t if re.fullmatch(r"[A-Za-z0-9._~+/=:-]{8,}", t) else None
@@ -65,9 +82,7 @@ def configurar() -> None:
     tok = perguntar("Token do canal", chave)
     sec = perguntar("Secret Key (menu Segurança, Chaves de API)", chave)
     tel = perguntar("Celular que vai fazer o papel do cliente, com DDD (não pode ser o que leu o QR code)", telefone)
-    gravar_privado(CLIENTES, json.dumps([{
-        "telefone": tel, "cnpj": "12345678000190", "razao_social": "Empresa de Teste Ltda",
-        "municipio_ibge": "3550308", "regime": "simples_nacional"}], ensure_ascii=False, indent=1))
+    gravar_clientes([cliente_teste(tel)])
     gravar_privado(ENV, montar_env(inst, tok, sec))
 
 
@@ -156,6 +171,8 @@ def main() -> int:
         return 1
     if "--refazer" in sys.argv or not ENV.exists():
         configurar()
+    elif "--outro-celular" in sys.argv:
+        incluir_celular()
     from dotenv import dotenv_values
     cfg = dotenv_values(ENV)
     if not all(cfg.get(k) for k in ("ZAPI_INSTANCIA", "ZAPI_TOKEN", "ZAPI_SECRET_KEY", "ZAPI_WEBHOOK_TOKEN")):
