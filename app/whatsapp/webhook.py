@@ -12,6 +12,7 @@ Duas formas de atender (WHATSAPP_MODO):
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 from datetime import date
@@ -24,6 +25,7 @@ from ..modelos import Pedido
 from . import conversa
 from .canais import Canal, criar_canal
 
+log = logging.getLogger("nfse")
 router = APIRouter(prefix="/whatsapp")
 _canal: Canal | None = None
 GATILHO = re.compile(r"\b(emitir|emiss[aã]o|nota|nf-?e?|nfs-?e)\b", re.I)
@@ -124,6 +126,7 @@ def tratar_mensagem(msg: dict) -> None:
     conversa.limpar_vencidas()
     if silencioso():
         if not empresas:
+            log.warning("Mensagem ignorada: o número com final %s não está em clientes.json", tel[-4:])
             return  # contato que não é cliente: a equipe atende normalmente pelo celular
         if msg.get("type") == "text" and tel not in conversa.SESSOES and not GATILHO.search(texto):
             return  # conversa comum de cliente: não é pedido de nota

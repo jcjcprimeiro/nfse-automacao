@@ -122,6 +122,11 @@ Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes
 Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
 de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
 
+## Ensaio no seu WhatsApp
+
+`bash ensaio.sh` instala tudo, pergunta os dados da Z-API, abre o túnel, cadastra o endereço na Z-API e
+abre o painel. As notas são simuladas. Precisa do Python 3.12 ou 3.13 e de um segundo celular.
+
 ## Piloto com emissão manual
 
 Para começar antes de validar a emissão automática: o robô recebe e confirma o pedido, e a equipe
