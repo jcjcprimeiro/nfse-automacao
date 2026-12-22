@@ -121,6 +121,7 @@ def tratar_mensagem(msg: dict) -> None:
     tel = msg["from"]
     empresas = cadastro.empresas_do_telefone(tel)
     texto = msg.get("text", {}).get("body", "") if msg.get("type") == "text" else ""
+    conversa.limpar_vencidas()
     if silencioso():
         if not empresas:
             return  # contato que não é cliente: a equipe atende normalmente pelo celular
@@ -179,7 +180,15 @@ def avisar_emissao(p: Pedido) -> None:
         return
     tel = p.telefone_whatsapp
     if p.status.value == "emitida":
-        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida. Chave: {p.chave_acesso}")
+        if p.teste:
+            canal().enviar_texto(tel, f"TESTE, sem valor fiscal: o pedido nº {p.id} passou por todo o fluxo. "
+                                      "Nenhuma nota de verdade foi emitida.")
+            if p.xml_nfse:
+                canal().enviar_documento(tel, f"TESTE-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
+            return
+        chave = f" Chave: {p.chave_acesso}" if p.chave_acesso else ""
+        pdf = "" if p.xml_nfse else " A equipe já envia o PDF por aqui."
+        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida.{chave}{pdf}")
         if p.xml_nfse:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
         # TODO: enviar também o PDF do DANFSe quando a geração estiver pronta

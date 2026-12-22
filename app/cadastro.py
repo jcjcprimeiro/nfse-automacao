@@ -32,6 +32,19 @@ def carregar_arquivo(caminho: str) -> None:
         EMPRESAS_POR_TELEFONE.setdefault(tel, []).append(Prestador(**c))
 
 
+def carregar_servicos(caminho: str) -> None:
+    """Lê os serviços que o robô oferece de um JSON (SERVICOS_ARQUIVO), na ordem do menu:
+    [{"codigo": "170101", "descricao": "...", "aliquota_iss": "2"}]"""
+    lista = json.loads(open(caminho, encoding="utf-8").read())
+    codigos = [s["codigo"] for s in lista]
+    if not lista or len(set(codigos)) != len(codigos):
+        raise ValueError("SERVICOS_ARQUIVO está vazio ou tem código repetido.")
+    SERVICOS.clear()
+    for s in lista:
+        SERVICOS[s["codigo"]] = Servico(codigo_trib_nacional=s["codigo"], descricao=s["descricao"],
+                                        aliquota_iss=Decimal(str(s["aliquota_iss"])))
+
+
 def _so_digitos(s: str) -> str:
     return "".join(ch for ch in s if ch.isdigit())
 
@@ -57,3 +70,5 @@ def empresas_do_telefone(tel: str) -> list[Prestador]:
 
 if os.getenv("CLIENTES_ARQUIVO"):
     carregar_arquivo(os.environ["CLIENTES_ARQUIVO"])
+if os.getenv("SERVICOS_ARQUIVO"):
+    carregar_servicos(os.environ["SERVICOS_ARQUIVO"])

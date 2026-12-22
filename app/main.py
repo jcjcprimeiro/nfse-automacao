@@ -2,7 +2,9 @@
 
 Rodar: uvicorn app.main:app --reload   (abre a documentação em /docs)
 """
+import logging
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -11,13 +13,15 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, emissores, fila
+from . import acesso, config, emissores, fila
 from .certificados import CofreCertificados
 from .modelos import Pedido, Status
 from .whatsapp import webhook
 
+log = logging.getLogger("nfse")
 app = FastAPI(title="Emissão de NFS-e - Excelência Contábil (teste)")
 app.include_router(webhook.router)
+app.middleware("http")(acesso.exigir_senha)  # antes do CORS: o CORS responde primeiro
 
 # O painel (docs/painel.html) pode falar com esta API de duas formas:
 # 1) aberto por aqui mesmo, em http://localhost:8000/painel/painel.html (mesma origem);
@@ -48,6 +52,7 @@ def status():
     return {
         "ambiente": cfg.ambiente,
         "simulado": cfg.simulado,
+        "manual": cfg.manual,
         "certificado_configurado": bool(CofreCertificados.do_ambiente().listar()),
         "municipios_nacional": sorted(emissores.MUNICIPIOS_NACIONAL),
     }
@@ -62,6 +67,11 @@ def certificados():
 
 class Aprovacao(BaseModel):
     funcionario: str
+
+
+class EmissaoManual(BaseModel):
+    funcionario: str
+    chave: str = ""  # chave de acesso de 50 dígitos; vazia se o município não usa o padrão nacional
 
 
 class Devolucao(BaseModel):
@@ -89,26 +99,64 @@ def _pegar(id: int) -> Pedido:
     return fila.PEDIDOS[id]
 
 
+def _exigir_aguardando(p: Pedido) -> None:
+    if p.status != Status.aguardando:
+        raise HTTPException(409, f"Pedido está {p.status.value}")
+
+
+def _avisar(p: Pedido) -> Pedido:
+    """Avisa o cliente. Se o WhatsApp falhar, a nota continua registrada e o painel mostra o problema."""
+    try:
+        webhook.avisar_emissao(p)
+    except Exception:
+        log.exception("Aviso do pedido %s não foi entregue", p.id)
+        p.aviso_falhou = True
+        fila.salvar(p)
+    return p
+
+
 @app.post("/pedidos/{id}/aprovar", response_model=Pedido)
 def aprovar(id: int, a: Aprovacao):
     p = _pegar(id)
-    if p.status != Status.aguardando:
-        raise HTTPException(409, f"Pedido está {p.status.value}")
     cfg = config.carregar()
-    p.aprovado_por, p.status, p.numero_dps = a.funcionario, Status.emitindo, fila.proximo_numero_dps()
+    if cfg.manual:
+        raise HTTPException(409, "Emissão manual: emita a nota no portal e use Registrar nota.")
+    with fila.TRAVA:  # dois cliques seguidos não podem emitir duas notas
+        _exigir_aguardando(p)
+        p.aprovado_por, p.status, p.numero_dps = a.funcionario, Status.emitindo, fila.proximo_numero_dps()
+        p.teste = cfg.simulado or cfg.ambiente != "producao"
+        fila.salvar(p)
     try:
         r = emissores.escolher(p, cfg).emitir(p)
         p.chave_acesso, p.xml_nfse, p.status = r["chave"], r["xml"], Status.emitida
     except Exception as e:  # registra e devolve para o escritório tratar
         p.status, p.motivo = Status.erro, str(e)
+    fila.salvar(p)
     # TODO: gerar DANFSe (PDF) a partir do XML autorizado, leiaute da NT 008
-    webhook.avisar_emissao(p)
-    return p
+    return _avisar(p)
+
+
+@app.post("/pedidos/{id}/registrar", response_model=Pedido)
+def registrar(id: int, e: EmissaoManual):
+    """A equipe já emitiu a nota no portal: guarda a chave e avisa o cliente."""
+    p = _pegar(id)
+    if not config.carregar().manual:
+        raise HTTPException(409, "O registro manual só vale com EMISSAO_MODO=manual.")
+    chave = re.sub(r"\s", "", e.chave)
+    if chave and not re.fullmatch(r"\d{50}", chave):
+        raise HTTPException(422, "A chave de acesso tem 50 números. Confira ou deixe em branco.")
+    with fila.TRAVA:
+        _exigir_aguardando(p)
+        p.aprovado_por, p.chave_acesso, p.status = e.funcionario, chave or None, Status.emitida
+        fila.salvar(p)
+    return _avisar(p)
 
 
 @app.post("/pedidos/{id}/devolver", response_model=Pedido)
 def devolver(id: int, d: Devolucao):
     p = _pegar(id)
-    p.status, p.motivo = Status.devolvida, d.motivo
-    webhook.avisar_emissao(p)
-    return p
+    with fila.TRAVA:
+        _exigir_aguardando(p)
+        p.status, p.motivo = Status.devolvida, d.motivo
+        fila.salvar(p)
+    return _avisar(p)

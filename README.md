@@ -122,6 +122,21 @@ Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes
 Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
 de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
 
+## Piloto com emissão manual
+
+Para começar antes de validar a emissão automática: o robô recebe e confirma o pedido, e a equipe
+emite a nota. No `.env`:
+
+- `EMISSAO_MODO=manual`: no painel, a equipe abre o pedido, emite no Emissor Nacional, cola a chave em
+  "Registrar nota" e o cliente é avisado. O PDF é enviado pela equipe na conversa.
+- `DADOS_ARQUIVO=dados/pedidos.db`: pedidos e numeração sobrevivem a uma reinicialização. Conversas pela
+  metade não: o cliente escreve "emitir nota" de novo.
+- `PAINEL_SENHA`: obrigatória para abrir o painel pelo túnel ou servidor. Use sempre HTTPS.
+- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`).
+
+Notas feitas em simulação ou produção restrita avisam o cliente que são teste, sem valor fiscal.
+Limite atual: se um telefone tiver mais de uma empresa, o robô usa a primeira.
+
 ## Certificados A1 (um por empresa)
 
 Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o
@@ -136,6 +151,5 @@ Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repo
 
 - Validar o XML contra o XSD oficial e conferir rotas e campos no manual da API (gov.br/nfse).
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
-- Trocar o armazenamento em memória por banco de dados e registrar quem aprovou cada nota.
 - Gerar o DANFSe e enviar por e-mail/WhatsApp.
 - Integrar com o ERP do escritório.
