@@ -114,13 +114,19 @@ pelo WhatsApp. Serve para teste e piloto.
 
 1. Na Z-API, crie a instância e leia o QR code com o WhatsApp do número.
 2. No `.env`: `WHATSAPP_CANAL=zapi`, `WHATSAPP_MODO=conversa`, `ZAPI_INSTANCIA`, `ZAPI_TOKEN`,
-   `ZAPI_CLIENT_TOKEN` e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
+   `ZAPI_SECRET_KEY` (Z-API Omni) ou `ZAPI_CLIENT_TOKEN` (conta antiga) e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
 3. Suba o sistema e o túnel (`cloudflared tunnel --url http://localhost:8000`).
-4. Na Z-API, em Webhooks, campo "Ao receber": `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
+4. Na Z-API, em Webhooks, mensagem recebida, formato Z-API: `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
 
 Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes.json` e conversa comum.
 Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
 de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
+
+## Ensaio no seu WhatsApp
+
+`bash ensaio.sh` instala tudo, pergunta os dados da Z-API, abre o túnel, cadastra o endereço na Z-API e
+abre o painel. As notas são simuladas. Precisa do Python 3.12 ou 3.13 e de um segundo celular.
+`bash ensaio.sh --outro-celular` inclui mais um celular no papel de cliente.
 
 ## Piloto com emissão manual
 

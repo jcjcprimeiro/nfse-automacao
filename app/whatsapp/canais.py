@@ -86,9 +86,12 @@ class ZApi(Canal):
 
     def __init__(self, http: httpx.Client | None = None):
         inst, tok = os.getenv("ZAPI_INSTANCIA", ""), os.getenv("ZAPI_TOKEN", "")
-        self.http = http or httpx.Client(
-            base_url=f"https://api.z-api.io/instances/{inst}/token/{tok}",
-            headers={"Client-Token": os.getenv("ZAPI_CLIENT_TOKEN", "")}, timeout=30)
+        # Contas novas (Z-API Omni) usam outro endereço e a Secret Key no lugar do Client-Token.
+        if secreta := os.getenv("ZAPI_SECRET_KEY", ""):
+            base, cab = "https://zapi.omni.z-api.io/channels", {"Authorization": f"Bearer {secreta}"}
+        else:
+            base, cab = "https://api.z-api.io/instances", {"Client-Token": os.getenv("ZAPI_CLIENT_TOKEN", "")}
+        self.http = http or httpx.Client(base_url=f"{base}/{inst}/token/{tok}", headers=cab, timeout=30)
 
     def enviar_texto(self, para, texto):
         self.http.post("/send-text", json={"phone": para, "message": texto}).raise_for_status()
