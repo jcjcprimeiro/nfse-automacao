@@ -131,3 +131,13 @@ def test_servicos_do_arquivo(tmp_path, monkeypatch):
     vazio.write_text("[]")
     with pytest.raises(ValueError):
         cadastro.carregar_servicos(str(vazio))
+
+
+def test_resumo_mostra_valor_e_documento_no_formato_brasileiro():
+    from decimal import Decimal
+
+    from app.whatsapp import conversa
+    assert conversa._reais(Decimal("1500")) == "R$ 1.500,00"
+    assert conversa._reais(Decimal("1234567.8")) == "R$ 1.234.567,80"
+    assert conversa._documento("08765432000155") == "08.765.432/0001-55"
+    assert conversa._documento("12345678909") == "123.456.789-09"

@@ -28,6 +28,16 @@ def _dig(s: str) -> str:
     return re.sub(r"\D", "", s)
 
 
+def _reais(v: Decimal) -> str:
+    return f"R$ {v:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
+def _documento(d: str) -> str:
+    if len(d) == 14:
+        return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+    return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}" if len(d) == 11 else d
+
+
 def _valor(s: str) -> Decimal | None:
     try:
         v = Decimal(s.replace(".", "").replace(",", ".").strip())
@@ -160,5 +170,5 @@ def _proxima(s: Sessao) -> list[str]:
         return msgs + ["O que deve aparecer na descrição da nota?"]
     s.etapa = "confirmacao"
     sv = cadastro.SERVICOS[d["servico"]]
-    return msgs + [f"Confira o pedido:\n{s.empresa.razao_social} para {d['tomador_nome']} ({d['tomador_documento']})\n"
-                   f"{sv.descricao}\nValor R$ {d['valor']:.2f}\n{d['descricao']}\n\nResponda Confirmar ou Corrigir."]
+    return msgs + [f"Confira o pedido:\n{s.empresa.razao_social} para {d['tomador_nome']} ({_documento(d['tomador_documento'])})\n"
+                   f"{sv.descricao}\nValor {_reais(d['valor'])}\n{d['descricao']}\n\nResponda Confirmar ou Corrigir."]
