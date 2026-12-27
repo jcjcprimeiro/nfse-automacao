@@ -68,7 +68,7 @@
         $mesa = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Robo de notas'
         New-Item -ItemType Directory -Force $mesa | Out-Null
         Atalho "$mesa\1 Abrir o painel.lnk" "$env:WINDIR\explorer.exe" 'http://localhost:8000/'
-        Atalho "$mesa\2 Incluir cliente.lnk" "$pasta\windows\robo.cmd" 'cliente'
+        Atalho "$mesa\2 Clientes.lnk" "$pasta\windows\robo.cmd" 'cliente'
         Atalho "$mesa\3 Ver se esta funcionando.lnk" "$pasta\windows\robo.cmd" 'situacao'
         Atalho "$mesa\4 Ligar o robo.lnk" "$pasta\windows\ligar.cmd" ''
         Atalho "$mesa\5 Desligar o robo.lnk" "$pasta\windows\robo.cmd" 'parar'

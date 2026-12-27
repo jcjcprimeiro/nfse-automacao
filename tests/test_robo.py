@@ -157,3 +157,11 @@ def test_rede_que_bloqueia_o_endereco_nao_derruba_o_robo(pasta, monkeypatch):
         relogio[0] += 5
         r.volta()
     assert r.tunel.aberturas == 1 and r.situacao()["ok"]
+
+
+def test_remove_cliente(pasta, monkeypatch):
+    (pasta / ".env").write_text("AVISO_EQUIPE=\n", encoding="utf-8")
+    ensaio.gravar_clientes([{"telefone": "1", "razao_social": "Fica"}, {"telefone": "2", "razao_social": "Sai"}])
+    responder(monkeypatch, "r", "5", "2")
+    assert robo.cliente() == 0
+    assert [c["razao_social"] for c in robo.ler_clientes()] == ["Fica"]

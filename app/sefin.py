@@ -8,6 +8,7 @@ import base64
 import gzip
 import json
 import tempfile
+from pathlib import Path
 
 import httpx
 
@@ -23,10 +24,12 @@ def desempacotar_nfse(resposta: dict) -> str | None:
 
 class ClienteSefin:
     def __init__(self, url_base: str, chave_pem: bytes, cert_pem: bytes, timeout: float = 30):
-        self._tmp = tempfile.NamedTemporaryFile(suffix=".pem")
-        self._tmp.write(cert_pem + chave_pem)
-        self._tmp.flush()
-        self.http = httpx.Client(base_url=url_base, cert=self._tmp.name, timeout=timeout)
+        # O httpx só aceita o certificado em arquivo e o lê ao criar o cliente: depois disso a chave sai do disco.
+        # Arquivo fechado antes da leitura, porque o Windows não deixa abrir de novo um que ainda está aberto.
+        with tempfile.TemporaryDirectory() as pasta:
+            arq = Path(pasta) / "a1.pem"
+            arq.write_bytes(cert_pem + chave_pem)
+            self.http = httpx.Client(base_url=url_base, cert=str(arq), timeout=timeout)
 
     def emitir(self, xml_assinado: bytes) -> dict:
         r = self.http.post("/nfse", json=empacotar(xml_assinado))

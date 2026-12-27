@@ -1,7 +1,7 @@
 """Robô de notas no computador do escritório: configura, liga e se mantém no ar.
 
     robo.py configurar   perguntas da instalação (chaves da Z-API, equipe, serviços, clientes)
-    robo.py cliente      inclui mais um cliente, sem desligar o robô
+    robo.py cliente      mostra, inclui ou remove clientes, sem desligar o robô
     robo.py vigiar       liga o robô e liga de novo se ele parar (é o que inicia com o Windows)
     robo.py situacao     mostra se está tudo funcionando
     robo.py parar        desliga
@@ -508,8 +508,18 @@ def cliente() -> int:
     if not ENV.exists():
         print("Falta configurar o robô antes de incluir clientes.")
         return 1
-    aviso = dotenv_values(ENV).get("AVISO_EQUIPE")
-    incluir_cliente((aviso,) if aviso else ())
+    lista = ler_clientes()
+    print("Clientes que podem pedir nota:\n")
+    for i, c in enumerate(lista, 1):
+        print(f"  {i}. {c['razao_social']}, celular {c['telefone']}")
+    if perguntar("\nIncluir ou remover? (i/r)", lambda t: t[:1].lower() if t[:1].lower() in ("i", "r") else None) == "r":
+        n = perguntar("Número da lista", lambda t: t if t.isdigit() and 1 <= int(t) <= len(lista) else None)
+        fora = lista.pop(int(n) - 1)
+        ensaio.gravar_clientes(lista)
+        print(f"  {fora['razao_social']} não pede mais nota por esse celular. Os pedidos já feitos continuam no painel.")
+    else:
+        aviso = dotenv_values(ENV).get("AVISO_EQUIPE")
+        incluir_cliente((aviso,) if aviso else ())
     print("  Já está valendo, não precisa reiniciar.")
     return 0
 
