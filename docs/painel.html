@@ -186,6 +186,7 @@ dialog.wide{width:min(920px,calc(100% - 24px))}
 .hint{font-size:13px;color:var(--mut);margin:6px 0 0}
 .toast{position:fixed;right:16px;bottom:16px;background:#0e1116;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.35);z-index:60;max-width:min(440px,calc(100% - 32px));overflow-wrap:anywhere}
 .toast[hidden]{display:none}
+body.piloto .sbox,body.piloto .newm{display:none}
 details.paste{margin-top:24px}details.paste summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;color:var(--mut)}
 .demo{font-size:12px;color:var(--mut);margin-top:22px}
 @media(max-width:900px){
@@ -275,7 +276,7 @@ const TONE={g:['var(--gb)','var(--g)'],a:['var(--ab)','var(--a)'],r:['var(--rb)'
 const tone=t=>`--tb:${TONE[t][0]};--tc:${TONE[t][1]}`;
 
 /* ---------- dados de exemplo ---------- */
-const EQUIPE=[
+let EQUIPE=[
   {id:'ana',nome:'Ana Ribeiro',papel:'Fiscal',cor:'#0E6A9E'},
   {id:'bruno',nome:'Bruno Lima',papel:'Departamento pessoal',cor:'#7A4CC2'},
   {id:'carla',nome:'Carla Souza',papel:'Contábil',cor:'#12784A'},
@@ -370,7 +371,7 @@ async function api(path,opt={}){
 }
 const doPedido=p=>({id:p.id,cl:(S.clientes.find(c=>dig(c.cnpj)===dig(p.prestador.cnpj))||{}).id,prestador:p.prestador.razao_social,doc:p.tomador_documento,nome:p.tomador_nome,email:p.tomador_email,serv:p.servico.codigo_trib_nacional,valor:Number(p.valor),origem:p.origem,status:p.status,criado:p.criado_em,comp:p.competencia,aprovado:p.aprovado_por,chave:p.chave_acesso,xml:p.xml_nfse,motivo:p.motivo,desc:p.servico.descricao,cnpj:p.prestador.cnpj,teste:p.teste,falhou:p.aviso_falhou,srv:true});
 async function syncSrv(silencioso){
-  try{SRV.status=await api('/status');SRV.notas=(await api('/pedidos')).map(doPedido);SRV.ok=true;SRV.erro=''}
+  try{SRV.status=await api('/status');piloto(SRV.status.equipe);SRV.notas=(await api('/pedidos')).map(doPedido);SRV.ok=true;SRV.erro=''}
   catch(e){SRV.ok=false;SRV.erro=e.message==='Failed to fetch'?'Não encontrei o servidor nesse endereço. Ele está rodando?':e.message;if(!silencioso)toast('Servidor: '+SRV.erro)}
 }
 setInterval(async()=>{if(S.cfg.modo!=='srv'||document.hidden)return;const a=JSON.stringify([SRV.ok,SRV.notas]);await syncSrv(true);if(!$('#dlg').open&&location.hash==='#notas'&&JSON.stringify([SRV.ok,SRV.notas])!==a)render()},20000);
@@ -380,7 +381,7 @@ const notas=()=>S.cfg.modo==='srv'?SRV.notas:S.notas;
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,4500)}
 const bd=(t,c='')=>`<span class="bd ${c}">${esc(t)}</span>`;
 const bT=s=>bd(ST_T[s],s=='feito'?'g':s=='andamento'?'b':'a');
-const bN=s=>bd(ST_N[s]||s,{emitida:'g',aguardando_aprovacao:'a',emitindo:'b',devolvida:'r',erro:'r'}[s]);
+const bN=s=>bd(S.piloto&&s=='aguardando_aprovacao'?'Para emitir':ST_N[s]||s,{emitida:'g',aguardando_aprovacao:'a',emitindo:'b',devolvida:'r',erro:'r'}[s]);
 const prazo=p=>{const d=ate(p);return `${br(p)}<span class="sub ${d<0?'late':''}">${d<0?`atrasada ${-d} dia${d<-1?'s':''}`:d==0?'vence hoje':d==1?'vence amanhã':`em ${d} dias`}</span>`};
 const opts=(arr,sel)=>arr.map(([v,t])=>`<option value="${esc(v)}" ${v==sel?'selected':''}>${esc(t)}</option>`).join('');
 const optCli=sel=>opts(S.clientes.map(c=>[c.id,c.razao]),sel);
@@ -422,13 +423,29 @@ const VIEWS=[
   ['integracoes','Integrações','int',null,'Escritório'],
   ['equipe','Equipe','eq',null]
 ];
+/* Piloto no escritório: o servidor manda os nomes da equipe e o painel mostra só as notas, sem os dados de exemplo. */
+function piloto(nomes){
+  if(!nomes?.length){if(S.piloto){delete S.piloto;save();location.reload()}return}
+  const novo=JSON.stringify(nomes)!==JSON.stringify(S.piloto);
+  S.piloto=nomes;
+  EQUIPE=nomes.map((n,i)=>({id:n,nome:n,papel:'',cor:['#0E6A9E','#7A4CC2','#12784A','#C2571A','#062C63'][i%5]}));
+  if(!nomes.includes(S.eu))S.eu=nomes[0];
+  if(novo||!document.body.classList.contains('piloto')){
+    document.body.classList.add('piloto');$('#eu').innerHTML=optEq(S.eu);$('.foot').textContent='Pedidos de nota pelo WhatsApp';
+    if(location.hash!=='#notas')location.hash='#notas';
+  }
+}
+function robo(r){
+  if(!r)return '';
+  return `<div class="mode" style="--c:${r.ok?'#12784A':'#B3261E'}"><div><b>${r.ok?'Robô do WhatsApp funcionando':'Robô do WhatsApp parado: os clientes não recebem resposta'}</b><span class="sub">${esc(r.texto)}</span></div></div>`;
+}
 function menu(cur){
-  $('#menu').innerHTML=VIEWS.map(([id,nome,i,n,grp,hot])=>{const k=n&&n();return `${grp?`<div class="grp">${grp}</div>`:''}<a href="#${id}" ${id==cur?'aria-current="page"':''}>${ic(i)}<span class="t">${nome}</span>${k?`<span class="n ${hot?'hot':''}">${k}</span>`:''}</a>`}).join('');
+  $('#menu').innerHTML=VIEWS.filter(v=>!S.piloto||v[0]=='notas').map(([id,nome,i,n,grp,hot])=>{const k=n&&n();return `${grp?`<div class="grp">${grp}</div>`:''}<a href="#${id}" ${id==cur?'aria-current="page"':''}>${ic(i)}<span class="t">${nome}</span>${k?`<span class="n ${hot?'hot':''}">${k}</span>`:''}</a>`}).join('');
 }
 const F={};
 const R={};
 function render(){
-  const v=location.hash.slice(1)||'visao';
+  const v=S.piloto?'notas':location.hash.slice(1)||'visao';
   menu(R[v]?v:'visao');
   $('#main').innerHTML=(R[v]||R.visao)();
   save();
@@ -507,21 +524,21 @@ R.notas=()=>{
   const fs=F.nota||'aguardando_aprovacao';
   const lst=ns.filter(n=>fs=='todas'||n.status==fs);
   const srv=S.cfg.modo=='srv',st=SRV.status,c=s=>ns.filter(n=>n.status==s).length;
-  const modo=srv?(SRV.ok?`<div class="mode" style="--c:${st.simulado&&!st.manual?'#E8B10A':'#12784A'}"><div><b>${st.manual?'Servidor conectado: a equipe emite as notas no portal':st.simulado?'Servidor conectado, em modo simulado':st.ambiente=='producao'?'Servidor conectado em PRODUÇÃO: notas com valor fiscal':'Servidor conectado em produção restrita: teste oficial, sem valor fiscal'}</b><span class="sub">${esc(S.cfg.url)} · certificado ${st.certificado_configurado?'encontrado':'não encontrado'} · municípios na NFS-e Nacional: ${esc(st.municipios_nacional.join(', '))}</span></div><div class="row"><button class="btn alt sm" data-act="sync">Atualizar</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`
+  const modo=srv&&S.piloto?robo(SRV.ok?st.robo:{ok:false,texto:'O robô está desligado. Na Área de Trabalho, abra a pasta Robo de notas e use o atalho 4, Ligar o robo.'}):srv?(SRV.ok?`<div class="mode" style="--c:${st.simulado&&!st.manual?'#E8B10A':'#12784A'}"><div><b>${st.manual?'Servidor conectado: a equipe emite as notas no portal':st.simulado?'Servidor conectado, em modo simulado':st.ambiente=='producao'?'Servidor conectado em PRODUÇÃO: notas com valor fiscal':'Servidor conectado em produção restrita: teste oficial, sem valor fiscal'}</b><span class="sub">${esc(S.cfg.url)} · certificado ${st.certificado_configurado?'encontrado':'não encontrado'} · municípios na NFS-e Nacional: ${esc(st.municipios_nacional.join(', '))}</span></div><div class="row"><button class="btn alt sm" data-act="sync">Atualizar</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`
       :`<div class="mode" style="--c:#B3261E"><div><b>Servidor fora do ar</b><span class="sub">${esc(SRV.erro||'Ainda não conectei.')} Endereço: ${esc(S.cfg.url)}</span></div><div class="row"><button class="btn pri sm" data-act="sync">Tentar de novo</button><button class="btn alt sm" data-act="cfgSrv">Configurar</button></div></div>`)
     :`<div class="mode" style="--c:#3FA9E0"><div><b>Modo demonstração</b><span class="sub">As notas desta tela são simuladas no navegador. Para emitir de verdade, conecte ao servidor com o certificado.</span></div><button class="btn pri sm" data-act="cfgSrv">Conectar ao servidor</button></div>`;
-  return head('Notas fiscais','O cliente pede pelo WhatsApp ou pelo formulário, a equipe confere e aprova, e o sistema emite a NFS-e e devolve ao cliente.',`<button class="btn pri" data-act="novaNota">${ic('plus')}Nova nota</button>`)+modo+
-  `<div class="flow"><div><span class="k">${ns.length}</span><small>1</small><b>Pedidos recebidos</b><small>WhatsApp ou formulário</small></div><div><span class="k">${c('aguardando_aprovacao')}</span><small>2</small><b>Conferir e aprovar</b><small>alguém da equipe</small></div><div><span class="k">${c('emitida')}</span><small>3</small><b>Emitida</b><small>NFS-e Nacional</small></div><div><span class="k">${c('devolvida')+c('erro')}</span><small>4</small><b>Devolvida ou erro</b><small>volta para o cliente corrigir</small></div></div>`+
-  seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')],['todas','Todas',ns.length]],fs)+
+  return head('Notas fiscais',S.piloto?'O cliente pede pelo WhatsApp. A equipe emite a nota no Emissor Nacional e registra aqui, e o robô avisa o cliente.':'O cliente pede pelo WhatsApp ou pelo formulário, a equipe confere e aprova, e o sistema emite a NFS-e e devolve ao cliente.',S.piloto?'':`<button class="btn pri" data-act="novaNota">${ic('plus')}Nova nota</button>`)+modo+
+  `<div class="flow"><div><span class="k">${ns.length}</span><small>1</small><b>Pedidos recebidos</b><small>${S.piloto?'pelo WhatsApp':'WhatsApp ou formulário'}</small></div><div><span class="k">${c('aguardando_aprovacao')}</span><small>2</small><b>${S.piloto?'Conferir e emitir':'Conferir e aprovar'}</b><small>alguém da equipe</small></div><div><span class="k">${c('emitida')}</span><small>3</small><b>Emitida</b><small>NFS-e Nacional</small></div><div><span class="k">${c('devolvida')+c('erro')}</span><small>4</small><b>Devolvida ou erro</b><small>volta para o cliente corrigir</small></div></div>`+
+  seg('fnota',[['aguardando_aprovacao',S.piloto?'Para emitir':'Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')],['todas','Todas',ns.length]],fs)+
   tabela(['Nº','Prestador','Tomador','Serviço','Valor','Situação',''],lst.map(n=>`<tr><td>${n.id}</td><td>${esc(n.prestador||cli(n.cl).razao)}<span class="sub">pedido por ${n.origem=='whatsapp'?'WhatsApp':'formulário'} · ${br(n.criado)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${esc(n.desc||servico(n.serv).desc)}</td><td><b>${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&n.status=='emitida'?'<span class="sub">teste, sem valor fiscal</span>':''}${n.falhou?'<span class="sub" style="color:var(--r);max-width:260px">O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.</span>':''}${n.motivo?`<span class="sub" style="color:var(--r);max-width:260px">${esc(n.motivo)}</span>`:''}</td><td class="act">${n.status=='aguardando_aprovacao'?`<div class="row" style="justify-content:flex-end"><button class="btn alt sm" data-devolver="${n.id}">Devolver</button><button class="btn ok sm" data-aprovar="${n.id}">${ic('check')}${srv&&st?.manual?'Registrar nota':'Aprovar e emitir'}</button></div>`:n.status=='emitida'?`<button class="btn alt sm" data-vernota="${n.id}">Ver nota</button>`:''}</td></tr>`),fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.')+
-  `<details class="card" style="margin-top:16px" ${srv&&!(SRV.ok&&!SRV.status?.simulado)?'open':''}><summary style="cursor:pointer;min-height:40px;display:flex;align-items:center"><span><h2>Como fazer o teste de emissão de verdade</h2><span class="sub">Clique para ver o passo a passo</span></span></summary><ol class="steps">
+  (S.piloto?'':`<details class="card" style="margin-top:16px" ${srv&&!(SRV.ok&&!SRV.status?.simulado)?'open':''}><summary style="cursor:pointer;min-height:40px;display:flex;align-items:center"><span><h2>Como fazer o teste de emissão de verdade</h2><span class="sub">Clique para ver o passo a passo</span></span></summary><ol class="steps">
 <li>No computador com o certificado A1, baixe o projeto do GitHub e instale: <code>pip install -r requirements.txt</code>.</li>
 <li>Copie <code>.env.example</code> para <code>.env</code> e preencha <code>MODO_SIMULADO=nao</code>, <code>NFSE_AMBIENTE=producao_restrita</code>, <code>CERT_A1_CAMINHO</code>, <code>CERT_A1_SENHA</code> e o código IBGE do município do prestador em <code>MUNICIPIOS_NACIONAL</code>.</li>
 <li>Rode <code>uvicorn app.main:app</code> e abra <b>http://localhost:8000</b>. O painel abre já conectado ao servidor.</li>
 <li>Confira a faixa no alto desta tela: precisa dizer “produção restrita” e “certificado encontrado”.</li>
 <li>Em <b>Clientes</b>, cadastre a empresa dona do certificado (CNPJ e código IBGE). Depois clique em <b>Nova nota</b>, escolha essa empresa, aprove e veja a chave de acesso voltar.</li>
 <li>Se der erro, a nota fica em “Com erro” com a mensagem da Receita. É essa mensagem que precisamos para ajustar.</li></ol>
-<p class="small mut">Produção restrita é o ambiente oficial de testes da NFS-e Nacional: a nota é registrada, mas não tem valor fiscal. Produção continua bloqueada até alguém definir PERMITIR_PRODUCAO=sim.</p></details>`;
+<p class="small mut">Produção restrita é o ambiente oficial de testes da NFS-e Nacional: a nota é registrada, mas não tem valor fiscal. Produção continua bloqueada até alguém definir PERMITIR_PRODUCAO=sim.</p></details>`);
 };
 
 /* ---------- atendimento ---------- */
@@ -739,6 +756,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id=='qcli'){F.cli=e.target.value;const p=e.target.selectionStart;render();const q=$('#qcli');q.focus();q.setSelectionRange(p,p)}});
 addEventListener('claude:export',e=>e.detail?.setRows?.('#main table',S.tarefas.map(t=>({Tarefa:t.titulo,Departamento:DEPTOS[t.depto],Cliente:cli(t.cl).razao,Prazo:br(t.prazo),Responsável:pessoa(t.resp),Situação:ST_T[t.status]}))));
 
+if(S.piloto)piloto(S.piloto);
 render();
 if(S.cfg.modo=='srv')syncSrv(true).then(render);
 setInterval(()=>{if(S.cfg.modo=='srv'&&location.hash=='#notas'&&!$('#dlg').open)syncSrv(true).then(render)},15000);

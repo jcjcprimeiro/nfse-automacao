@@ -1,0 +1,20 @@
+name: instalador do Windows
+on:
+  push:
+    paths: [robo.py, ensaio.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  instalar:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install httpx==0.28.1 pywinpty
+      - run: python tests/instalacao_windows.py ${{ github.sha }}
+      - name: Consulta de CNPJ na internet (só informa)
+        continue-on-error: true
+        run: python -c "import httpx; r=httpx.get('https://brasilapi.com.br/api/cnpj/v1/00000000000191'); print(r.status_code, r.text[:300])"

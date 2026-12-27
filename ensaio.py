@@ -117,7 +117,7 @@ def cadastrar_webhook(cfg: dict, url: str, http: httpx.Client | None = None) -> 
     """Manda a Z-API Omni avisar este endereço a cada mensagem recebida. Devolve o motivo se não der certo.
     O endereço do túnel muda a cada vez: guarda o id do webhook no .env para atualizar em vez de criar outro."""
     http = http or httpx.Client(timeout=20)
-    base = f"https://api.omni.z-api.io/v1/channels/{cfg['ZAPI_INSTANCIA']}/webhooks"
+    base = f"{cfg.get('ZAPI_URL_API') or 'https://api.omni.z-api.io'}/v1/channels/{cfg['ZAPI_INSTANCIA']}/webhooks"
     cab = {"Authorization": f"Bearer {cfg['ZAPI_SECRET_KEY']}"}
     corpo = {"url": url, "events": ["MESSAGE_RECEIVED"], "payloadFormat": "Z_API"}
     try:

@@ -18,6 +18,7 @@ from .. import cadastro, fila
 from ..modelos import Pedido, Prestador
 
 RE_DOC = re.compile(r"\b(\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b")
+RE_DOC_PONTUADO = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}")
 RE_VALOR = re.compile(r"R\$\s*([\d.]+(?:,\d{1,2})?)|\b([\d.]+(?:,\d{1,2})?)\s*reais", re.I)
 
 # Tomadores já conhecidos (trocar por consulta ao cadastro ou à Receita).
@@ -122,7 +123,10 @@ def _guardar(s: Sessao, t: str) -> str | None:
             return "Esse número não parece um CNPJ (14 dígitos) nem um CPF (11). Pode mandar de novo?"
         d["tomador_documento"] = doc
     elif s.etapa == "tomador_nome":
-        d["tomador_nome"] = t
+        nome = RE_DOC_PONTUADO.sub("", t).strip(" -,;/")  # o cliente às vezes manda o CPF junto do nome
+        if not re.search(r"[^\W\d_]{2}", nome):
+            return "Preciso do nome ou da razão social de quem vai receber a nota."
+        d["tomador_nome"] = nome
     elif s.etapa == "servico":
         i = int(t) - 1 if t.isdigit() else -1
         if not 0 <= i < len(SERVICOS_LISTA):

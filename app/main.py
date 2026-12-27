@@ -19,6 +19,7 @@ from .modelos import Pedido, Status
 from .whatsapp import webhook
 
 log = logging.getLogger("nfse")
+ROBO: dict = {}  # robo.py grava aqui se o WhatsApp está chegando; o painel mostra para a equipe
 app = FastAPI(title="Emissão de NFS-e - Excelência Contábil (teste)")
 app.include_router(webhook.router)
 app.middleware("http")(acesso.exigir_senha)  # antes do CORS: o CORS responde primeiro
@@ -42,7 +43,12 @@ if _DOCS.is_dir():
 
 @app.get("/", include_in_schema=False)
 def inicio():
-    return RedirectResponse("/painel/painel.html")
+    return RedirectResponse("/painel/painel.html" + ("#notas" if equipe() else ""))
+
+
+def equipe() -> list[str]:
+    """Quem emite as notas no piloto. Com PAINEL_EQUIPE, o painel mostra só a parte de notas."""
+    return [n.strip() for n in os.getenv("PAINEL_EQUIPE", "").split(",") if n.strip()]
 
 
 @app.get("/status")
@@ -55,6 +61,8 @@ def status():
         "manual": cfg.manual,
         "certificado_configurado": bool(CofreCertificados.do_ambiente().listar()),
         "municipios_nacional": sorted(emissores.MUNICIPIOS_NACIONAL),
+        "equipe": equipe(),
+        "robo": ROBO.get("situacao"),
     }
 
 

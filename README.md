@@ -143,6 +143,20 @@ emite a nota. No `.env`:
 Notas feitas em simulação ou produção restrita avisam o cliente que são teste, sem valor fiscal.
 Limite atual: se um telefone tiver mais de uma empresa, o robô usa a primeira.
 
+### Instalar no computador do escritório (Windows)
+No PowerShell, sem precisar de administrador:
+
+    irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/main/windows/instalar.ps1 | iex
+
+O instalador baixa tudo para `%LOCALAPPDATA%\RoboNotas`, faz as perguntas (chaves da Z-API, equipe, serviços e
+clientes), liga o robô e cria a pasta "Robo de notas" na Área de Trabalho. Rodar de novo atualiza o programa e
+mantém chaves, clientes e pedidos. Para testar outra versão, defina antes `$env:ROBO_VERSAO='nome-do-branch'`.
+
+`robo.py` liga com o Windows, reabre o túnel quando ele cai, recadastra o endereço na Z-API, avisa no painel se o
+celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O registro fica em `dados/robo.log`,
+sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
+O workflow `instalador do Windows` instala do zero num Windows limpo e testa tudo isso a cada mudança.
+
 ## Certificados A1 (um por empresa)
 
 Cada cliente do escritório assina as próprias notas com o seu A1. `app/certificados.py` escolhe o

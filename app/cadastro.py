@@ -3,10 +3,13 @@
 O telefone de WhatsApp identifica o cliente: só números cadastrados podem pedir nota.
 """
 import json
+import logging
 import os
 from decimal import Decimal
 
 from .modelos import Prestador, Servico
+
+log = logging.getLogger("nfse")
 
 SERVICOS = {
     "170101": Servico(codigo_trib_nacional="170101", descricao="Assessoria ou consultoria", aliquota_iss=Decimal("2")),
@@ -22,14 +25,34 @@ EMPRESAS_POR_TELEFONE: dict[str, list[Prestador]] = {
 }
 
 
+_lido_em: float = 0
+
+
+def _recarregar_se_mudou() -> None:
+    """Cliente incluído em clientes.json vale na hora, sem reiniciar o robô."""
+    global _lido_em
+    caminho = os.getenv("CLIENTES_ARQUIVO")
+    if not caminho or not os.path.exists(caminho):
+        return
+    mudou = os.path.getmtime(caminho)
+    if mudou != _lido_em:
+        try:
+            carregar_arquivo(caminho)
+            _lido_em = mudou
+        except (ValueError, KeyError, TypeError):  # pego no meio da gravação: tenta na próxima mensagem
+            log.exception("Não consegui reler %s; continuo com os clientes de antes", caminho)
+
+
 def carregar_arquivo(caminho: str) -> None:
     """Lê os clientes de um JSON (CLIENTES_ARQUIVO), para o teste sem mexer no código:
     [{"telefone": "5511988887777", "cnpj": "...", "razao_social": "...", "municipio_ibge": "3550308",
       "regime": "simples_nacional"}]   Um telefone pode ter mais de uma empresa."""
-    EMPRESAS_POR_TELEFONE.clear()
-    for c in json.loads(open(caminho, encoding="utf-8").read()):
-        tel = _so_digitos(c.pop("telefone"))
-        EMPRESAS_POR_TELEFONE.setdefault(tel, []).append(Prestador(**c))
+    novo: dict[str, list[Prestador]] = {}
+    with open(caminho, encoding="utf-8") as f:
+        for c in json.load(f):
+            novo.setdefault(_so_digitos(c.pop("telefone")), []).append(Prestador(**c))
+    EMPRESAS_POR_TELEFONE.clear()  # só troca depois de ler tudo: arquivo com erro não apaga os clientes
+    EMPRESAS_POR_TELEFONE.update(novo)
 
 
 def carregar_servicos(caminho: str) -> None:
@@ -62,6 +85,7 @@ def variantes_telefone(tel: str) -> list[str]:
 
 
 def empresas_do_telefone(tel: str) -> list[Prestador]:
+    _recarregar_se_mudou()
     for t in variantes_telefone(tel):
         if t in EMPRESAS_POR_TELEFONE:
             return EMPRESAS_POR_TELEFONE[t]
@@ -70,5 +94,6 @@ def empresas_do_telefone(tel: str) -> list[Prestador]:
 
 if os.getenv("CLIENTES_ARQUIVO"):
     carregar_arquivo(os.environ["CLIENTES_ARQUIVO"])
+    _lido_em = os.path.getmtime(os.environ["CLIENTES_ARQUIVO"])
 if os.getenv("SERVICOS_ARQUIVO"):
     carregar_servicos(os.environ["SERVICOS_ARQUIVO"])

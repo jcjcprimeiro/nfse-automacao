@@ -135,8 +135,11 @@ def tratar_mensagem(msg: dict) -> None:
         return  # TODO: encaminhar para atendimento humano
     modo = os.getenv("WHATSAPP_MODO", "formulario")  # formulario (opção A) | conversa (opção B)
     if msg.get("type") == "text" and (modo == "conversa" or not canal().suporta_flow):
+        antes = max(fila.PEDIDOS, default=0)
         for resposta in conversa.responder(tel, msg["text"]["body"], empresas):
             canal().enviar_texto(tel, resposta)
+        for p in [p for i, p in fila.PEDIDOS.items() if i > antes and p.telefone_whatsapp == tel]:
+            avisar_equipe(p)
     elif msg.get("type") == "text":
         if GATILHO.search(msg["text"]["body"]):
             canal().enviar_formulario(
@@ -176,6 +179,18 @@ def pedido_do_formulario(tel: str, r: dict, empresas) -> Pedido | None:
     canal().enviar_texto(tel, f"Recebemos seu pedido nº {p.id} de R$ {valor:.2f} para {p.tomador_nome}. "
                               "A equipe vai conferir e a nota chega aqui mesmo.")
     return p
+
+
+def avisar_equipe(p: Pedido) -> None:
+    """Pedido novo: manda um WhatsApp para quem emite (AVISO_EQUIPE), se houver."""
+    tel = os.getenv("AVISO_EQUIPE", "")
+    if not tel:
+        return
+    try:
+        canal().enviar_texto(tel, f"Novo pedido de nota nº {p.id}: {p.prestador.razao_social} para "
+                                  f"{p.tomador_nome}. Está no painel, em Notas fiscais.")
+    except Exception:  # o pedido já está no painel: a falha do aviso não pode atrapalhar o cliente
+        log.exception("Aviso à equipe sobre o pedido %s não foi entregue", p.id)
 
 
 def avisar_emissao(p: Pedido) -> None:

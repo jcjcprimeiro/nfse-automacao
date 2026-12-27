@@ -1,4 +1,6 @@
 """Piloto na Excelência: pedidos gravados, senha no painel e emissão feita pela equipe."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -141,3 +143,32 @@ def test_resumo_mostra_valor_e_documento_no_formato_brasileiro():
     assert conversa._reais(Decimal("1234567.8")) == "R$ 1.234.567,80"
     assert conversa._documento("08765432000155") == "08.765.432/0001-55"
     assert conversa._documento("12345678909") == "123.456.789-09"
+
+
+def test_nome_do_tomador_sem_o_cpf_junto():
+    from app.modelos import Prestador
+    from app.whatsapp import conversa
+    e = [Prestador(cnpj="1", razao_social="X", municipio_ibge="3550308")]
+    conversa.SESSOES.clear()
+    conversa.responder("t", "emitir nota", e)
+    conversa.responder("t", "40852866000145", e)
+    assert "razão social" in conversa.responder("t", "083.410.346-03", e)[0]
+    conversa.responder("t", "José da Silva083.410.346-03", e)
+    assert conversa.SESSOES.pop("t").dados["tomador_nome"] == "José da Silva"
+
+
+def test_cliente_incluido_vale_sem_reiniciar(tmp_path, monkeypatch):
+    import os
+
+    from app import cadastro
+    arq = tmp_path / "c.json"
+    monkeypatch.setenv("CLIENTES_ARQUIVO", str(arq))
+    monkeypatch.setattr(cadastro, "EMPRESAS_POR_TELEFONE", {})
+    monkeypatch.setattr(cadastro, "_lido_em", 0)
+    c = {"cnpj": "1", "razao_social": "X", "municipio_ibge": "3550308"}
+    arq.write_text(json.dumps([{"telefone": "5511988887777", **c}]))
+    assert cadastro.empresas_do_telefone("5511988887777")
+    assert not cadastro.empresas_do_telefone("5511966665555")
+    arq.write_text(json.dumps([{"telefone": "5511966665555", **c}]))
+    os.utime(arq, (1, 1))
+    assert cadastro.empresas_do_telefone("5511966665555")
