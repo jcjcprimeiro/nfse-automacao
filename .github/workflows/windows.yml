@@ -3,6 +3,7 @@ on:
   push:
     paths: [robo.py, ensaio.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, .github/workflows/windows.yml]
   workflow_dispatch:
+concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   instalar:

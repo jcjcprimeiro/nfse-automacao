@@ -24,6 +24,8 @@ MESA = Path(os.environ["USERPROFILE"]) / "Desktop" / "Robo de notas"
 INICIAR = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup/Robo de notas.lnk"
 AMBIENTE = {**os.environ, "ROBO_VERSAO": VERSAO, "ZAPI_URL_API": FALSA, "ZAPI_URL_ENVIO": FALSA,
             "CNPJ_URL_API": FALSA}
+# O terminal do GitHub é o PowerShell 7; sem isto, o PowerShell do Windows herdaria os módulos dele.
+AMBIENTE = {k: v for k, v in AMBIENTE.items() if k.upper() != "PSMODULEPATH"}
 COMANDO = f"irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/{VERSAO}/windows/instalar.ps1 | iex"
 CLIENTE = "5511988887777"
 
@@ -63,7 +65,8 @@ def instalar(respostas: list[tuple[str, str]]) -> str:
     threading.Thread(target=ler, daemon=True).start()
     visto = 0
     for pergunta, resposta in respostas:
-        assert ate(lambda: pergunta in tela[0][visto:], 600), f"a pergunta não apareceu: {pergunta}"
+        ate(lambda: pergunta in tela[0][visto:] or not term.isalive(), 600)
+        assert pergunta in tela[0][visto:], f"a pergunta não apareceu: {pergunta}"
         visto = tela[0].index(pergunta, visto) + len(pergunta)
         term.write(resposta + "\r\n")
     assert ate(lambda: not term.isalive(), 600), "a instalação não terminou"

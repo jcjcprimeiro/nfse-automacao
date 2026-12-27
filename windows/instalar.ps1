@@ -26,6 +26,9 @@
             throw "O arquivo baixado de $url veio diferente do esperado. Nada foi instalado."
         }
     }
+    # Direto pelo .NET: o Expand-Archive é lento e falha se houver outra versão do PowerShell instalada.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function Extrair($zip, $destino) { [IO.Compression.ZipFile]::ExtractToDirectory($zip, $destino) }
     function Rodar { & $args[0] $args[1..($args.Count - 1)]; if ($LASTEXITCODE -ne 0) { throw "Falhou: $($args -join ' ')" } }
 
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Este computador é 32 bits. O robô precisa do Windows 64 bits.' }
@@ -38,14 +41,14 @@
 
         Write-Host '1 de 4. Baixando o programa...'
         Baixar "https://codeload.github.com/jcjcprimeiro/nfse-automacao/zip/$versao" "$temp\robo.zip"
-        Expand-Archive "$temp\robo.zip" "$temp\robo"
+        Extrair "$temp\robo.zip" "$temp\robo"
         $origem = Get-ChildItem "$temp\robo" -Directory | Select-Object -First 1
         Copy-Item "$($origem.FullName)\*" $pasta -Recurse -Force
 
         if (-not (Test-Path $python)) {
             Write-Host '2 de 4. Baixando o Python...'
             Baixar $pyUrl "$temp\python.zip" $pySha
-            Expand-Archive "$temp\python.zip" "$temp\python"
+            Extrair "$temp\python.zip" "$temp\python"
             Copy-Item "$temp\python\tools" "$pasta\python" -Recurse
         }
         Write-Host '3 de 4. Instalando as partes do sistema (pode levar uns minutos)...'
