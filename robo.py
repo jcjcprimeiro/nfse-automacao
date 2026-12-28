@@ -40,7 +40,6 @@ SITUACAO = DADOS / "situacao.json"
 CLOUDFLARED = RAIZ / "ferramentas" / "cloudflared.exe"
 SEM_JANELA = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 COPIAS_GUARDADAS = 60
-ESPERA_ENDERECO = 30
 log = logging.getLogger("robo")
 
 
@@ -298,7 +297,7 @@ class Robo:
         self.falhas = 0
         self.provado = False     # este endereço já respondeu alguma vez, visto daqui
         self.sem_celular = False
-        self.erro = "Ligando. Leva uns 3 minutos."
+        self.erro = "Ligando. Pode levar até 10 minutos."
 
     def reabrir(self, motivo: str) -> None:
         log.info("Abrindo o túnel: %s", motivo)
@@ -320,8 +319,7 @@ class Robo:
                 self.erro = "Sem conexão com a internet ou com o túnel. Tentando de novo."
                 self.espera = min(self.espera * 2, 300)
                 self.reabrir("o anterior caiu ou não abriu")
-            # Quem procura o endereço novo cedo demais guarda por vários minutos que ele não existe.
-            self.proximo_cadastro = time.monotonic() + ESPERA_ENDERECO
+            self.proximo_cadastro = time.monotonic() + 10
             return
         if self.cadastrado != t.url:
             if agora < self.proximo_cadastro:
@@ -332,8 +330,10 @@ class Robo:
                 self.erro = "Esperando o endereço novo valer." if "must resolve" in erro else f"Problema: {erro}"
                 log.warning("Cadastro na Z-API: %s", erro)
                 self.proximo_cadastro = time.monotonic() + 20
-                if agora - self.aberto_em > 240 and "must resolve" in erro:
-                    self.reabrir("a Z-API não achou o endereço em 4 minutos; um novo costuma resolver")
+                # A Cloudflare já levou de 10 segundos a quase 4 minutos para publicar um endereço novo (medido em
+                # 27 e 28/12/2026). Abrir outro recomeça a espera do zero: só vale depois de muito tempo.
+                if agora - self.aberto_em > 1200 and "must resolve" in erro:
+                    self.reabrir("a Z-API não achou o endereço em 20 minutos")
                 return
             self.cadastrado, self.erro, self.espera = t.url, "", 15.0
             self.proxima_prova = time.monotonic() + 30
@@ -564,7 +564,7 @@ def retirar() -> int:
 
 
 COMANDOS = {"configurar": configurar, "cliente": cliente, "rodar": rodar, "vigiar": vigiar,
-            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(600)}
+            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(900)}
 
 if __name__ == "__main__":
     comando = COMANDOS.get(sys.argv[1] if len(sys.argv) > 1 else "")

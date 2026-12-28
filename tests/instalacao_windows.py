@@ -69,7 +69,7 @@ def instalar(respostas: list[tuple[str, str]]) -> str:
         assert pergunta in tela[0][visto:], f"a pergunta não apareceu: {pergunta}"
         visto = tela[0].index(pergunta, visto) + len(pergunta)
         term.write(resposta + "\r\n")
-    assert ate(lambda: not term.isalive(), 900), "a instalação não terminou"
+    assert ate(lambda: not term.isalive(), 1200), "a instalação não terminou"
     time.sleep(2)
     return tela[0]
 
@@ -179,14 +179,14 @@ def main() -> None:
     cadastros = estado()["cadastros"]
     pid, = processos("pythonw.exe")
     matar(pid)
-    assert ate(lambda: estado()["cadastros"] > cadastros, 600), "não voltou"
+    assert ate(lambda: estado()["cadastros"] > cadastros, 1200), "não voltou"
     assert ate(lambda: robo("situacao").returncode == 0, 60)
     assert len(processos("cloudflared.exe")) == 1, "sobrou túnel aberto"
 
     passo("O túnel é derrubado e volta com outro endereço")
     velho = estado()["webhook"]
     matar(processos("cloudflared.exe")[0])
-    assert ate(lambda: estado()["webhook"] != velho, 600), "não voltou"
+    assert ate(lambda: estado()["webhook"] != velho, 1200), "não voltou"
     conversa("emitir nota")
 
     passo("Cópia do dia")

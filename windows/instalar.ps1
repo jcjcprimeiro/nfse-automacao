@@ -87,7 +87,7 @@
             throw 'A configuração não terminou. Rode a instalação de novo.'
         }
         Start-Process "$pasta\python\pythonw.exe" -ArgumentList 'robo.py', 'vigiar' -WorkingDirectory $pasta
-        Write-Host 'Ligando o robô. Leva uns 3 minutos...'
+        Write-Host 'Ligando o robô. Pode levar até 10 minutos. Não feche esta janela...'
         if ((NaJanela 'esperar') -eq 0) { Start-Process 'http://localhost:8000/' }
     } finally {
         Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
