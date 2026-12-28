@@ -442,7 +442,7 @@ function piloto(nomes){
 }
 function robo(r){
   if(!r)return '';
-  return `<div class="mode" style="--c:${r.ok?'#12784A':'#B3261E'}"><div><b>${r.ok?'Robô do WhatsApp funcionando':'Robô do WhatsApp parado: os clientes não recebem resposta'}</b><span class="sub">${esc(r.texto)}</span></div></div>`;
+  return `<div class="mode" style="--c:${r.ok?'#12784A':r.ligando?'#E8B10A':'#B3261E'}"><div><b>${r.ok?'Robô do WhatsApp funcionando':r.ligando?'Robô do WhatsApp ligando':'Robô do WhatsApp parado: os clientes não recebem resposta'}</b><span class="sub">${esc(r.texto)}</span></div></div>`;
 }
 function menu(cur){
   $('#menu').innerHTML=(S.piloto?MENU_ESCRITORIO:VIEWS).map(([id,nome,i,n,grp,hot])=>{const k=n&&n();return `${grp?`<div class="grp">${grp}</div>`:''}<a href="#${id}" ${id==cur?'aria-current="page"':''}>${ic(i)}<span class="t">${nome}</span>${k?`<span class="n ${hot?'hot':''}">${k}</span>`:''}</a>`}).join('');

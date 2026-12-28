@@ -153,6 +153,9 @@ def copiar_pedidos(origem: Path, hoje: date | None = None) -> Path | None:
     return destino
 
 
+LIGANDO, ESPERANDO = "Ligando. Pode levar até 15 minutos.", "Esperando o endereço novo valer. Pode levar até 15 minutos."
+
+
 class Robo:
     """Uma volta a cada 5 segundos: mantém o túnel aberto e a Z-API com o endereço certo."""
 
@@ -167,7 +170,7 @@ class Robo:
         self.falhas = 0
         self.provado = False     # este endereço já respondeu alguma vez, visto daqui
         self.sem_celular = False
-        self.erro = "Ligando. Pode levar até 10 minutos."
+        self.erro = LIGANDO
 
     def reabrir(self, motivo: str) -> None:
         log.info("Abrindo o túnel: %s", motivo)
@@ -202,7 +205,7 @@ class Robo:
                 return
             erro = ensaio.cadastrar_webhook(self.cfg, f"{t.url}/whatsapp/zapi?token={self.cfg['ZAPI_WEBHOOK_TOKEN']}")
             if erro:
-                self.erro = "Esperando o endereço novo valer." if "must resolve" in erro else f"Problema: {erro}"
+                self.erro = ESPERANDO if "must resolve" in erro else f"Problema: {erro}"
                 log.warning("Cadastro na Z-API: %s", erro)
                 self.proximo_cadastro = time.monotonic() + 20
                 # A Cloudflare já levou de 10 segundos a quase 4 minutos para publicar um endereço novo (medido em
@@ -234,7 +237,7 @@ class Robo:
         if not texto and self.sem_celular:
             texto = "O celular saiu da conexão. Entre em app.omni.z-api.io e leia o QR code de novo."
         ok = bool(self.cadastrado) and not texto
-        return {"ok": ok, "texto": "Recebendo pedidos." if ok else texto,
+        return {"ok": ok, "ligando": texto in (LIGANDO, ESPERANDO), "texto": "Recebendo pedidos." if ok else texto,
                 "conferido_em": datetime.now().strftime("%d/%m/%Y %H:%M:%S")}
 
 

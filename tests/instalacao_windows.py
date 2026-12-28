@@ -132,7 +132,7 @@ def main() -> None:
     assert (DESKTOP / "Notas Fiscais.lnk").exists() and len(list(MESA.glob("*.lnk"))) == 3 and INICIAR.exists()
     assert ate(lambda: janelas_do_painel(), 30), "a janela do painel não abriu"
     painel = httpx.Client(base_url="http://127.0.0.1:8000", auth=("equipe", SENHA), timeout=60)
-    assert "Configurações" in painel.get("/status").json()["robo"]["texto"]
+    assert ate(lambda: "Configurações" in painel.get("/status").json()["robo"]["texto"], 30)
 
     passo("Configura tudo pelo painel")
     pedir(painel, "/configuracao/senha", nova=SENHA)
