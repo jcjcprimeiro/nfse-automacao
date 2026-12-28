@@ -1,4 +1,3 @@
-import json
 import logging
 import sqlite3
 from datetime import date
@@ -24,10 +23,26 @@ def test_cnpj_valido():
 
 def test_consulta_cnpj():
     d = {"razao_social": "PADARIA LTDA", "codigo_municipio_ibge": 3550308, "municipio": "SAO PAULO", "uf": "SP",
-         "opcao_pelo_simples": True, "opcao_pelo_mei": None}
-    assert comum.consultar_cnpj("1", http(httpx.Response(200, json=d))) == {
-        "razao_social": "PADARIA LTDA", "municipio_ibge": "3550308", "cidade": "SAO PAULO/SP", "simples": True, "mei": False}
+         "opcao_pelo_simples": True, "opcao_pelo_mei": None, "ddd_telefone_1": "1144445555", "email": "CONTATO@EXEMPLO.COM",
+         "cep": "01001000", "descricao_tipo_de_logradouro": "PRACA", "logradouro": "DA  SE", "numero": "", "complemento": None,
+         "bairro": "SE", "cnae_fiscal_descricao": "Padaria e confeitaria",
+         "cnaes_secundarios": [{"codigo": 0, "descricao": "Não informada"}, {"codigo": 1, "descricao": "Lanchonetes"}]}
+    r = comum.consultar_cnpj("1", http(httpx.Response(200, json=d)))
+    assert (r["razao_social"], r["municipio_ibge"], r["simples"], r["mei"]) == ("PADARIA LTDA", "3550308", True, False)
+    assert (r["telefone"], r["email"], r["atividades"]) == ("1144445555", "contato@exemplo.com",
+                                                            ["Padaria e confeitaria", "Lanchonetes"])
+    assert r["endereco"] == {"cep": "01001000", "municipio_ibge": "3550308", "cidade": "SAO PAULO/SP", "logradouro": "PRACA DA SE",
+                             "numero": "S/N", "complemento": "", "bairro": "SE"}
     assert comum.consultar_cnpj("1", http(httpx.Response(404, json={}))) is None
+
+
+def test_consulta_cep():
+    via = {"logradouro": "Praça da Sé", "bairro": "Sé", "localidade": "São Paulo", "uf": "SP", "ibge": "3550308"}
+    r = comum.consultar_cep("01001000", http(httpx.Response(200, json=via)))
+    assert r == {"logradouro": "Praça da Sé", "bairro": "Sé", "municipio": "São Paulo", "uf": "SP", "municipio_ibge": "3550308"}
+    reserva = {"street": "Rua A", "neighborhood": "Centro", "city": "Cotia", "state": "SP"}
+    assert comum.consultar_cep("06700000", http(httpx.Response(200, json=reserva)))["municipio"] == "Cotia"
+    assert comum.consultar_cep("00000000", http(httpx.Response(200, json={"erro": True}))) is None
 
 
 def test_confere_chaves():
@@ -48,7 +63,6 @@ def pasta(tmp_path, monkeypatch):
     monkeypatch.setattr(robo, "CLIENTES", tmp_path / "clientes.json")
     monkeypatch.setattr(ensaio, "CLIENTES", tmp_path / "clientes.json")
     monkeypatch.setattr(robo, "ENV", tmp_path / ".env")
-    monkeypatch.setattr(robo, "SERVICOS", tmp_path / "servicos.json")
     monkeypatch.setattr(robo, "DADOS", tmp_path / "dados")
     return tmp_path
 
@@ -58,7 +72,6 @@ def test_prepara_sem_perguntar_nada(pasta):
     cfg = dotenv_values(pasta / ".env")
     assert cfg["PAINEL_MODO"] == "escritorio" and cfg["EMISSAO_MODO"] == "manual"
     assert cfg["PERMITIR_PRODUCAO"] == "nao" and "PAINEL_SENHA" not in cfg
-    assert json.loads((pasta / "servicos.json").read_text(encoding="utf-8"))[0]["codigo"] == "170101"
     antes = (pasta / ".env").read_text(encoding="utf-8")
     assert robo.preparar() == 0 and (pasta / ".env").read_text(encoding="utf-8") == antes
 

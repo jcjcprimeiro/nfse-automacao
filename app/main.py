@@ -16,9 +16,9 @@ from pydantic import BaseModel
 
 from comum import cnpj_valido, cpf_valido
 
-from . import acesso, arquivos, cadastro, config, configuracao, emissores, fila
+from . import acesso, arquivos, cadastro, config, configuracao, dps, emissores, fila, tabelas
 from .certificados import CofreCertificados
-from .modelos import Pedido, Prestador, Status
+from .modelos import Endereco, Pedido, Prestador, Retencoes, Servico, Status
 from .whatsapp import webhook
 
 log = logging.getLogger("nfse")
@@ -81,15 +81,28 @@ class EmissaoManual(BaseModel):
 
 
 class NotaDoPainel(BaseModel):
-    """Nota criada pela equipe no painel, para uma empresa já cadastrada em Clientes."""
+    """Nota criada ou corrigida pela equipe, para uma empresa já cadastrada em Clientes."""
     telefone: str
     cnpj: str
+    aliquota_simples: str = ""  # só quando falta no cadastro; fica salva lá
     tomador_documento: str
     tomador_nome: str
     tomador_email: str = ""
+    tomador_telefone: str = ""
+    tomador_im: str = ""
+    tomador_endereco: Endereco | None = None
     servico: str
+    nbs: str = ""
+    municipio_prestacao: str = ""  # vazio = cidade da empresa que emite
     descricao: str
+    info_complementar: str = ""
+    documento_tecnico: str = ""
+    documento_referencia: str = ""
+    pedido_compra: str = ""
     valor: Decimal
+    desconto_incondicionado: Decimal | None = None
+    desconto_condicionado: Decimal | None = None
+    retencoes: Retencoes = Retencoes()
     competencia: date
     avisar: bool = True  # manda a nota para o WhatsApp do cliente depois de emitida
 
@@ -107,26 +120,81 @@ def criar(p: Pedido):
     return fila.novo(p)
 
 
+def _recusar(se: bool, motivo: str) -> None:
+    if se:
+        raise HTTPException(422, motivo)
+
+
+def _montar(n: NotaDoPainel) -> Pedido:
+    empresa = next((e for e in cadastro.empresas_do_telefone(n.telefone)
+                    if re.sub(r"\D", "", e.cnpj) == re.sub(r"\D", "", n.cnpj)), None)
+    if not empresa:
+        raise HTTPException(404, "Essa empresa não está mais em Clientes.")
+    doc = cnpj_valido(n.tomador_documento) or cpf_valido(n.tomador_documento)
+    _recusar(not doc, "O CNPJ ou CPF de quem recebe a nota está inválido.")
+    _recusar(doc == re.sub(r"\D", "", empresa.cnpj), "Quem recebe não pode ser a própria empresa que emite a nota.")
+    _recusar(len(n.tomador_nome.strip()) < 2, "Preencha o nome de quem recebe.")
+    _recusar(not n.descricao.strip(), "Escreva a descrição do serviço.")
+    _recusar(n.valor <= 0, "Informe um valor maior que zero.")
+    descontos = (n.desconto_incondicionado or 0) + (n.desconto_condicionado or 0)
+    _recusar(descontos < 0 or descontos >= n.valor, "Os descontos precisam ser menores que o valor do serviço.")
+    onde = n.municipio_prestacao or empresa.municipio_ibge
+    _recusar(not tabelas.cidade(onde), "Escolha na lista a cidade onde o serviço foi prestado.")
+    e = n.tomador_endereco
+    _recusar(bool(e) and (not re.fullmatch(r"\d{8}", e.cep) or not tabelas.cidade(e.municipio_ibge)
+                          or not (e.logradouro.strip() and e.numero.strip() and e.bairro.strip())),
+             "O endereço de quem recebe está incompleto. Preencha CEP, rua, número, bairro e cidade, ou deixe tudo em branco.")
+    try:
+        servico, = cadastro.conferir_servicos([{"codigo": n.servico, "nbs": n.nbs}])
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    aliquota = empresa.aliquota_simples or configuracao.percentual(n.aliquota_simples, "Alíquota do Simples")
+    _recusar(empresa.regime == "simples_nacional" and not aliquota,
+             "Preencha a alíquota efetiva do Simples desta empresa.")
+    antigo = next((s for s in empresa.servicos if s.codigo == servico.codigo), None)
+    if antigo:
+        servico = antigo.model_copy(update={"nbs": servico.nbs or antigo.nbs})
+    oficial = cadastro.SERVICOS.get(servico.codigo)
+    p = Pedido(
+        prestador=empresa.model_copy(update={"aliquota_simples": aliquota}), tomador_documento=doc, tomador_nome=n.tomador_nome.strip(),
+        tomador_email=n.tomador_email.strip() or None, tomador_telefone=re.sub(r"\D", "", n.tomador_telefone) or None,
+        tomador_im=n.tomador_im.strip() or None,
+        tomador_endereco=e and e.model_copy(update={"cidade": tabelas.cidade(e.municipio_ibge)}),
+        origem="painel", telefone_whatsapp=n.telefone if n.avisar else None,
+        servico=Servico(codigo_trib_nacional=servico.codigo, nome=servico.nome, nbs=servico.nbs,
+                        descricao=n.descricao.strip(), aliquota_iss=oficial.aliquota_iss if oficial else Decimal(0)),
+        municipio_prestacao=onde, cidade_prestacao=tabelas.cidade(onde), valor=n.valor,
+        desconto_incondicionado=n.desconto_incondicionado or None, desconto_condicionado=n.desconto_condicionado or None,
+        retencoes=n.retencoes, info_complementar=n.info_complementar.strip(), documento_tecnico=n.documento_tecnico.strip(),
+        documento_referencia=n.documento_referencia.strip(), pedido_compra=n.pedido_compra.strip(), competencia=n.competencia)
+    falta = dps.conferir_campos(p)
+    _recusar(bool(falta), falta or "")
+    p.prestador = cadastro.completar_cliente(n.telefone, empresa.cnpj, servico, aliquota)
+    return p
+
+
 @app.post("/notas", response_model=Pedido)
 def criar_nota(n: NotaDoPainel):
     """O pedido entra pendente, igual ao que chega pelo WhatsApp: só sai depois de aprovado."""
-    empresa = next((e for e in cadastro.empresas_do_telefone(n.telefone)
-                    if re.sub(r"\D", "", e.cnpj) == re.sub(r"\D", "", n.cnpj)), None)
-    doc = cnpj_valido(n.tomador_documento) or cpf_valido(n.tomador_documento)
-    servico = cadastro.SERVICOS.get(n.servico)
-    if not empresa:
-        raise HTTPException(404, "Essa empresa não está mais em Clientes.")
-    if not doc:
-        raise HTTPException(422, "O CNPJ ou CPF de quem recebe a nota está inválido.")
-    if doc == re.sub(r"\D", "", empresa.cnpj):
-        raise HTTPException(422, "Quem recebe não pode ser a própria empresa que emite a nota.")
-    if not servico or not n.descricao.strip() or len(n.tomador_nome.strip()) < 2 or n.valor <= 0:
-        raise HTTPException(422, "Preencha quem recebe, o serviço, a descrição e o valor.")
-    return fila.novo(Pedido(
-        prestador=empresa, tomador_documento=doc, tomador_nome=n.tomador_nome.strip(),
-        tomador_email=n.tomador_email.strip() or None, origem="painel",
-        telefone_whatsapp=n.telefone if n.avisar else None,
-        servico=servico.model_copy(update={"descricao": n.descricao.strip()}), valor=n.valor, competencia=n.competencia))
+    return fila.novo(_montar(n))
+
+
+@app.post("/pedidos/{id}/editar", response_model=Pedido)
+def editar(id: int, n: NotaDoPainel):
+    """Corrige um pedido que ainda não virou nota. O número da DPS continua o mesmo, para não duplicar."""
+    p = _pegar(id)
+    novo = _montar(n)
+    with fila.TRAVA:
+        _exigir_aguardando(p, ou_erro=True)
+        if p.sem_resposta:
+            raise HTTPException(409, "Essa nota pode já ter saído. Clique antes em Tentar de novo, para o sistema conferir.")
+        avisado = p.telefone_whatsapp
+        for campo in set(Pedido.model_fields) - {"id", "origem", "criado_em", "numero_dps", "serie_dps", "ambiente"}:
+            setattr(p, campo, getattr(novo, campo))  # o status volta a pendente
+        if avisado and set(cadastro.variantes_telefone(avisado)) & set(cadastro.variantes_telefone(p.telefone_whatsapp or "")):
+            p.telefone_whatsapp = avisado  # do jeito que o WhatsApp mandou, com ou sem o nono dígito
+        fila.salvar(p)
+    return p
 
 
 @app.get("/pedidos", response_model=list[Pedido])
@@ -175,12 +243,15 @@ def aprovar(id: int, a: Aprovacao):
         raise HTTPException(409, "Emissão manual: emita a nota no portal e use Registrar nota.")
     with fila.TRAVA:  # dois cliques seguidos não podem emitir duas notas
         _exigir_aguardando(p, ou_erro=True)
+        atual = p.model_copy(update={"prestador": _cadastro_atual(p)})
+        if cadastro.escritorio() and (falta := dps.conferir(atual)):
+            raise HTTPException(409, falta)
         ambiente = "simulado" if cfg.simulado else cfg.ambiente
         if not p.numero_dps or p.ambiente != ambiente:  # a nova tentativa repete o número: não duplica a nota
             p.numero_dps, p.serie_dps, p.ambiente = fila.proximo_numero_dps(), configuracao.serie(), ambiente
-        p.aprovado_por, p.status, p.motivo = a.funcionario, Status.emitindo, None
+        p.aprovado_por, p.status, p.motivo, p.sem_resposta = a.funcionario, Status.emitindo, None, False
         p.teste = cfg.simulado or cfg.ambiente != "producao"
-        p.prestador = _cadastro_atual(p)
+        p.prestador = atual.prestador
         fila.salvar(p)
     try:
         r = emissores.escolher(p, cfg).emitir(p)
@@ -188,7 +259,7 @@ def aprovar(id: int, a: Aprovacao):
             raise RuntimeError("A NFS-e Nacional respondeu sem a chave da nota. Clique em Tentar de novo.")
         p.chave_acesso, p.xml_nfse, p.status = r["chave"], r["xml"], Status.emitida
     except Exception as e:  # registra e devolve para o escritório tratar
-        p.status, p.motivo = Status.erro, str(e)
+        p.status, p.motivo, p.sem_resposta = Status.erro, str(e), isinstance(e, emissores.SemResposta)
     fila.salvar(p)
     # TODO: gerar DANFSe (PDF) a partir do XML autorizado, leiaute da NT 008
     return _avisar(p)

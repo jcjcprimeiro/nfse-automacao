@@ -12,7 +12,8 @@ from pathlib import Path
 
 from comum import cnpj_valido, fmt_telefone, gravar_privado, telefone
 
-from .modelos import Prestador, Servico
+from . import tabelas
+from .modelos import Prestador, Servico, ServicoCliente
 
 log = logging.getLogger("nfse")
 
@@ -77,6 +78,31 @@ def _so_digitos(s: str) -> str:
     return "".join(ch for ch in s if ch.isdigit())
 
 
+def escritorio() -> bool:
+    """O programa instalado no escritório, e não a demonstração."""
+    return os.getenv("PAINEL_MODO") == "escritorio" or bool(os.getenv("PAINEL_EQUIPE", "").strip())
+
+
+def servicos_da(empresa: Prestador) -> list[ServicoCliente]:
+    """Só o que a própria empresa presta. Nunca empresta serviço de outra: a nota sairia com o código errado."""
+    if empresa.servicos or escritorio():
+        return empresa.servicos
+    return [ServicoCliente(codigo=c, nome=s.descricao, nbs=s.nbs) for c, s in SERVICOS.items()]
+
+
+def conferir_servicos(lista: list[dict]) -> list[ServicoCliente]:
+    prontos: dict[str, ServicoCliente] = {}
+    for s in lista:
+        cod, nbs = _so_digitos(s.get("codigo") or ""), _so_digitos(s.get("nbs") or "")
+        oficial = tabelas.servico(cod)
+        if not oficial:
+            raise ValueError(f"O código de serviço {cod or '(vazio)'} não está na lista nacional. Procure pelo nome do serviço.")
+        if nbs and len(nbs) != 9:
+            raise ValueError(f"A NBS de {oficial['nome']} precisa ter 9 números.")
+        prontos.setdefault(cod, ServicoCliente(codigo=cod, nome=(s.get("nome") or "").strip() or oficial["nome"], nbs=nbs))
+    return list(prontos.values())
+
+
 def variantes_telefone(tel: str) -> list[str]:
     """O WhatsApp às vezes manda celular brasileiro sem o nono dígito (5511 8888-7777).
     Procura com e sem ele."""
@@ -136,9 +162,14 @@ def salvar_cliente(dados: dict, antes: dict | None = None) -> dict:
         raise ValueError("Esse é o celular que recebe os avisos da equipe. Use o do cliente.")
     if not re.fullmatch(r"\d{7}", dados.get("municipio_ibge") or ""):
         raise ValueError("O código IBGE do município tem 7 números. São Paulo é 3550308.")
-    novo = Prestador(**{**dados, "cnpj": cnpj, "razao_social": (dados.get("razao_social") or "").strip()})
+    novo = Prestador(**{**dados, "cnpj": cnpj, "razao_social": (dados.get("razao_social") or "").strip(),
+                        "servicos": conferir_servicos(dados.get("servicos") or [])})
     if len(novo.razao_social) < 2:
         raise ValueError("Preencha a razão social.")
+    if novo.regime == "simples_nacional" and not novo.aliquota_simples:
+        raise ValueError("Preencha a alíquota efetiva do Simples. Ela vai escrita na nota das empresas ME e EPP.")
+    if not novo.servicos:
+        raise ValueError("Escolha pelo menos um serviço que esta empresa presta.")
     with TRAVA:
         lista = listar_clientes()
         if antes:
@@ -152,29 +183,25 @@ def salvar_cliente(dados: dict, antes: dict | None = None) -> dict:
     return cliente
 
 
+def completar_cliente(tel: str, cnpj: str, servico: ServicoCliente, aliquota: Decimal | None) -> Prestador:
+    """O que a equipe preencheu na nota e faltava no cadastro fica salvo para as próximas."""
+    with TRAVA:
+        lista = listar_clientes()
+        c = next(c for c in lista if _mesmo(c, tel, cnpj))
+        outros = [s for s in c["servicos"] if s["codigo"] != servico.codigo]
+        if len(outros) == len(c["servicos"]):
+            c["servicos"] = [*c["servicos"], servico.model_dump()]
+        elif servico.nbs:
+            c["servicos"] = [servico.model_dump() if s["codigo"] == servico.codigo else s for s in c["servicos"]]
+        if aliquota and not c["aliquota_simples"]:
+            c["aliquota_simples"] = str(aliquota)
+        _gravar(lista)
+        return Prestador(**{k: v for k, v in c.items() if k != "telefone"})
+
+
 def remover_cliente(tel: str, cnpj: str) -> None:
     with TRAVA:
         _gravar([c for c in listar_clientes() if not _mesmo(c, tel, cnpj)])
-
-
-def salvar_servicos(lista: list[dict]) -> None:
-    novos = {}
-    for s in lista:
-        cod, nome = _so_digitos(s.get("codigo") or ""), (s.get("descricao") or "").strip()
-        if len(cod) != 6:
-            raise ValueError(f"O código de {nome or 'um serviço'} precisa ter 6 números.")
-        if cod in novos:
-            raise ValueError(f"O código {cod} está repetido.")
-        if len(nome) < 2:
-            raise ValueError(f"Dê um nome para o serviço {cod}.")
-        novos[cod] = {"codigo": cod, "descricao": nome, "aliquota_iss": str(s.get("aliquota_iss") or "0")}
-    if not novos:
-        raise ValueError("Deixe pelo menos um serviço.")
-    if caminho := os.getenv("SERVICOS_ARQUIVO"):
-        gravar_privado(Path(caminho), json.dumps(list(novos.values()), ensure_ascii=False, indent=1))
-    SERVICOS.clear()
-    SERVICOS.update({c: Servico(codigo_trib_nacional=c, descricao=s["descricao"],
-                                aliquota_iss=Decimal(s["aliquota_iss"])) for c, s in novos.items()})
 
 
 if os.getenv("CLIENTES_ARQUIVO"):

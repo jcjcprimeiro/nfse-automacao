@@ -147,8 +147,11 @@ def main() -> None:
 
     passo("Cadastra o cliente com o certificado A1")
     empresa = painel.get(f"/cnpj/{CNPJ}").json()
+    assert empresa["servicos_sugeridos"][0] == "040802" and empresa["endereco"]["cep"] == "01001000", empresa
+    fisio, = [s for s in painel.get("/tabelas").json()["servicos"] if s["codigo"] == "040802"]
     pedir(painel, "/clientes", telefone="11 98888-7777", cnpj=CNPJ, razao_social=empresa["razao_social"],
-          municipio_ibge=empresa["municipio_ibge"], aliquota_simples="6,00")
+          municipio_ibge=empresa["municipio_ibge"], aliquota_simples="6,00",
+          servicos=[{"codigo": "040802", "nbs": fisio["nbs"][0][0]}])
     a1 = Path(os.environ["TEMP"])
     _pfx(a1, "a1", CNPJ, senha=SENHA_A1)
     pedir(painel, "/certificados", arquivo_b64=base64.b64encode((a1 / "a1.pfx").read_bytes()).decode(),
@@ -159,9 +162,10 @@ def main() -> None:
 
     passo("Emite pelo painel e o cliente recebe no WhatsApp")
     p = pedir(painel, "/notas", telefone=CLIENTE, cnpj=CNPJ, tomador_documento="529.982.247-25",
-              tomador_nome="Maria da Silva", servico="170101", descricao="Consultoria", valor="1500.00",
+              tomador_nome="Maria da Silva", servico="040802", descricao="Sessões de fisioterapia", valor="1500.00",
               competencia="2026-12-28")
     pdf = base64.b64encode(b"%PDF-1.4 teste").decode()
+    assert p["servico"]["nome"] == "Fisioterapia", p
     p = pedir(painel, f"/pedidos/{p['id']}/registrar", funcionario="Ana", chave="3" * 50, pdf_b64=pdf)
     assert p["status"] == "emitida" and not p["aviso_falhou"], p
     texto, documento = estado()["mensagens"]
@@ -174,7 +178,7 @@ def main() -> None:
     assert ate(lambda: ligado() is not None, 90), "o ícone não ligou o robô"
 
     passo("Instalar de novo só atualiza")
-    antes = {n: (PASTA / n).read_text(encoding="utf-8") for n in ("clientes.json", "servicos.json")}
+    antes = {n: (PASTA / n).read_text(encoding="utf-8") for n in ("clientes.json", ".env")}
     instalar()
     assert {n: (PASTA / n).read_text(encoding="utf-8") for n in antes} == antes
     assert ligado()["equipe"] == ["Ana", "José"] and len(painel.get("/pedidos").json()) == 1
@@ -188,15 +192,15 @@ def main() -> None:
     assert robo("esperar").returncode == 0
 
     passo("Cliente pede uma nota pelo endereço público")
-    assert "em nome de PADARIA DE TESTE LTDA" in conversa("quero emitir nota")[0]["message"]
-    for texto in ("529.982.247-25", "Maria da Silva", "1", "1.500,00", "Consultoria de dezembro"):
+    assert "em nome de CLINICA DE TESTE LTDA" in conversa("quero emitir nota")[0]["message"]
+    for texto in ("529.982.247-25", "Maria da Silva", "1.500,00", "Sessões de dezembro"):
         conversa(texto)
     novas = conversa("Confirmar")
     assert any("Novo pedido de nota" in m["message"] and m["phone"] == "5511977776666" for m in novas), novas
 
     passo("Equipe registra a nota no painel e o cliente é avisado")
     pedido = max(painel.get("/pedidos").json(), key=lambda p: p["id"])
-    assert pedido["tomador_nome"] == "Maria da Silva" and pedido["prestador"]["razao_social"] == "PADARIA DE TESTE LTDA"
+    assert pedido["tomador_nome"] == "Maria da Silva" and pedido["prestador"]["razao_social"] == "CLINICA DE TESTE LTDA"
     r = painel.post(f"/pedidos/{pedido['id']}/registrar", json={"funcionario": "José", "chave": "3" * 50})
     assert r.status_code == 200 and r.json()["status"] == "emitida", r.text
     assert "foi emitida" in estado()["mensagens"][-1]["message"]

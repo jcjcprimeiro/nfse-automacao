@@ -1,6 +1,5 @@
 """O que a equipe faz no painel: configurar, cadastrar clientes e certificados, emitir."""
 import base64
-import json
 
 import pytest
 from dotenv import dotenv_values
@@ -9,15 +8,17 @@ from fastapi.testclient import TestClient
 from app import arquivos, cadastro, configuracao, fila
 from app.certificados import CofreCertificados
 from app.main import app
+from app.modelos import Status
 from app.whatsapp import conversa, webhook
 from app.whatsapp.canais import CanalMemoria
 from tests.test_certificados import _pfx
 
 CNPJ, TEL = "11222333000181", "5511988887777"
 EMPRESA = {"telefone": "(11) 98888-7777", "cnpj": "11.222.333/0001-81", "razao_social": "Padaria Teste Ltda",
-           "municipio_ibge": "3550308", "regime": "simples_nacional", "aliquota_simples": "6,00"}
+           "municipio_ibge": "3550308", "regime": "simples_nacional", "aliquota_simples": "6,00",
+           "servicos": [{"codigo": "04.08.02", "nbs": "1.2301.92.00"}]}
 NOTA = {"telefone": TEL, "cnpj": CNPJ, "tomador_documento": "529.982.247-25", "tomador_nome": "Maria da Silva",
-        "servico": "170101", "descricao": "Consultoria de dezembro", "valor": "1500.00", "competencia": "2026-12-28"}
+        "servico": "040802", "descricao": "Sessões de fisioterapia", "valor": "1500.00", "competencia": "2026-12-28"}
 
 
 @pytest.fixture
@@ -31,7 +32,6 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setenv("MODO_SIMULADO", "nao")
     monkeypatch.setenv("CERT_A1_PASTA", str(tmp_path / "certificados"))
     monkeypatch.setenv("CLIENTES_ARQUIVO", str(tmp_path / "clientes.json"))
-    monkeypatch.setenv("SERVICOS_ARQUIVO", str(tmp_path / "servicos.json"))
     monkeypatch.setenv("DADOS_ARQUIVO", str(tmp_path / "pedidos.db"))
     monkeypatch.setattr(configuracao, "ENV", tmp_path / ".env")
     monkeypatch.setattr(cadastro, "EMPRESAS_POR_TELEFONE", {})
@@ -57,6 +57,7 @@ def test_cadastra_edita_e_remove_cliente(cli):
     assert cli.post("/clientes", json=EMPRESA).status_code == 200
     c, = cli.get("/clientes").json()
     assert c["telefone"] == TEL and c["aliquota_simples"] == "6.00" and c["certificado"] is None
+    assert c["cidade"] == "São Paulo/SP" and c["servicos"] == [{"codigo": "040802", "nome": "Fisioterapia", "nbs": "123019200"}]
     r = cli.post("/clientes", json=EMPRESA | {"cnpj": "00.000.000/0001-91", "telefone": "11 8888-7777"})
     assert r.status_code == 422 and "Padaria Teste" in r.json()["detail"]  # mesmo celular, sem o nono dígito
     novo = EMPRESA | {"telefone": "11 96666-5555", "antes": {"telefone": TEL, "cnpj": CNPJ}}
@@ -67,7 +68,9 @@ def test_cadastra_edita_e_remove_cliente(cli):
 
 
 @pytest.mark.parametrize("erro", [{"cnpj": "11.222.333/0001-82"}, {"telefone": "123"}, {"municipio_ibge": ""},
-                                  {"regime": "outro"}, {"aliquota_simples": "seis"}, {"razao_social": " "}])
+                                  {"regime": "outro"}, {"aliquota_simples": "seis"}, {"razao_social": " "},
+                                  {"aliquota_simples": ""}, {"servicos": []}, {"servicos": [{"codigo": "123456"}]},
+                                  {"servicos": [{"codigo": "040802", "nbs": "12"}]}])
 def test_recusa_cadastro_errado(cli, erro):
     assert cli.post("/clientes", json=EMPRESA | erro).status_code == 422
     assert cli.get("/clientes").json() == []
@@ -120,15 +123,11 @@ def test_configura_so_no_proprio_computador(cli, monkeypatch):
     assert cli.post("/clientes", json=EMPRESA, headers={"origin": "https://outro.site"}).status_code == 403
 
 
-def test_equipe_e_servicos_valem_na_hora(cli, tmp_path):
+def test_equipe_vale_na_hora(cli):
     assert cli.get("/status").json()["equipe"] == ["Equipe"]
     r = cli.post("/configuracao/equipe", json={"nomes": ["Ana", " José "], "aviso": "11 97777-6666"})
     assert r.json()["equipe"] and cli.get("/status").json()["equipe"] == ["Ana", "José"]
     assert cli.post("/clientes", json=EMPRESA | {"telefone": "11 97777-6666"}).status_code == 422
-    r = cli.post("/configuracao/servicos", json={"servicos": [{"codigo": "01.07.01", "descricao": "Suporte técnico"}]})
-    assert r.status_code == 200 and list(cadastro.SERVICOS) == ["010701"]
-    assert json.loads((tmp_path / "servicos.json").read_text(encoding="utf-8"))[0]["descricao"] == "Suporte técnico"
-    assert cli.post("/configuracao/servicos", json={"servicos": []}).status_code == 422
 
 
 def test_nota_do_painel_registrada_a_mao_chega_ao_cliente(cli):
@@ -145,11 +144,75 @@ def test_nota_do_painel_registrada_a_mao_chega_ao_cliente(cli):
 
 
 @pytest.mark.parametrize("erro, codigo", [({"tomador_documento": CNPJ}, 422), ({"tomador_documento": "1"}, 422),
-                                          ({"valor": "0"}, 422), ({"descricao": " "}, 422), ({"cnpj": "1"}, 404)])
+                                          ({"valor": "0"}, 422), ({"descricao": " "}, 422), ({"cnpj": "1"}, 404),
+                                          ({"servico": ""}, 422), ({"servico": "999999"}, 422), ({"nbs": "1"}, 422),
+                                          ({"municipio_prestacao": "1234567"}, 422), ({"desconto_condicionado": "1500"}, 422),
+                                          ({"tomador_endereco": {"cep": "1", "municipio_ibge": "3550308", "logradouro": "Rua A",
+                                                                 "numero": "1", "bairro": "Sé"}}, 422),
+                                          ({"retencoes": {"iss": True, "aliquota_iss": "2"}}, 422),
+                                          ({"retencoes": {"inss": "1500"}}, 422)])
 def test_nota_do_painel_recusa_dado_errado(cli, erro, codigo):
     cli.post("/clientes", json=EMPRESA)
     assert cli.post("/notas", json=NOTA | erro).status_code == codigo
     assert not fila.PEDIDOS
+
+
+def antigo(cli, tel="5511944443333", cnpj="00000000000191"):
+    """Cliente cadastrado antes desta versão: sem serviço e sem alíquota."""
+    lista = cadastro.listar_clientes()
+    cadastro._gravar([*lista, {"telefone": tel, "cnpj": cnpj, "razao_social": "Clínica Antiga", "municipio_ibge": "3513009"}])
+    return {"telefone": tel, "cnpj": cnpj}
+
+
+def test_cliente_antigo_completa_na_propria_nota(cli):
+    """O que aconteceu no primeiro teste: saiu "Consultoria" para uma fisioterapia e não havia onde pôr a alíquota."""
+    quem = antigo(cli)
+    r = cli.post("/notas", json=NOTA | quem)
+    assert r.status_code == 422 and "alíquota efetiva do Simples" in r.json()["detail"]
+    assert cli.get("/clientes").json()[0]["servicos"] == []  # recusou: nada foi salvo
+    p = cli.post("/notas", json=NOTA | quem | {"aliquota_simples": "6,00", "nbs": "123019200"}).json()
+    assert p["servico"]["nome"] == "Fisioterapia" and p["prestador"]["aliquota_simples"] == "6.00"
+    assert p["cidade_prestacao"] == "Cotia/SP"
+    c, = cli.get("/clientes").json()
+    assert c["aliquota_simples"] == "6.00" and c["servicos"] == [{"codigo": "040802", "nome": "Fisioterapia", "nbs": "123019200"}]
+
+
+def test_cliente_sem_servico_pede_pelo_whatsapp_e_a_equipe_completa(cli):
+    quem = antigo(cli)
+    empresas = cadastro.empresas_do_telefone(quem["telefone"])
+    falas = ("emitir nota", "529.982.247-25", "Maria da Silva", "150", "Sessões de dezembro")
+    respostas = [conversa.responder(quem["telefone"], f, empresas)[-1] for f in falas]
+    assert not any("onsultoria" in r or "Qual serviço" in r for r in respostas) and "Confira o pedido" in respostas[-1]
+    conversa.responder(quem["telefone"], "confirmar", empresas)
+    p, = cli.get("/pedidos").json()
+    cli.post("/configuracao/emissao", json={"modo": "teste"})
+    r = cli.post(f"/pedidos/{p['id']}/aprovar", json={"funcionario": "Ana"})
+    assert r.status_code == 409 and "escolher o serviço" in r.json()["detail"]
+    novo = NOTA | quem | {"aliquota_simples": "6", "valor": "150"}
+    p = cli.post(f"/pedidos/{p['id']}/editar", json=novo).json()
+    assert p["origem"] == "whatsapp" and p["servico"]["codigo_trib_nacional"] == "040802" and p["telefone_whatsapp"]
+
+
+def test_corrige_pedido_com_erro(cli, tmp_path):
+    cli.post("/clientes", json=EMPRESA)
+    cli.post("/configuracao/emissao", json={"modo": "teste"})
+    id = cli.post("/notas", json=NOTA).json()["id"]
+    p = cli.post(f"/pedidos/{id}/aprovar", json={"funcionario": "Ana"}).json()  # sem certificado
+    assert p["status"] == "erro"
+    p2 = cli.post(f"/pedidos/{id}/editar", json=NOTA | {"valor": "200", "info_complementar": "Contrato 1"}).json()
+    assert p2["status"] == "aguardando_aprovacao" and p2["valor"] == "200" and not p2["motivo"] and not p2["aprovado_por"]
+    assert (p2["id"], p2["numero_dps"], p2["serie_dps"], p2["criado_em"]) == (id, p["numero_dps"], p["serie_dps"], p["criado_em"])
+    fila.PEDIDOS[id].status = Status.emitida
+    assert cli.post(f"/pedidos/{id}/editar", json=NOTA).status_code == 409
+
+
+def test_consulta_cep_e_tabelas(cli, monkeypatch):
+    achado = {"logradouro": "Rua A", "bairro": "Centro", "municipio": "Cotia", "uf": "SP", "municipio_ibge": ""}
+    monkeypatch.setattr(configuracao, "consultar_cep", lambda cep: achado if cep == "06700000" else None)
+    assert cli.get("/cep/06700-000").json() | {} == achado | {"municipio_ibge": "3513009", "cidade": "Cotia/SP"}
+    assert cli.get("/cep/123").status_code == 404
+    t = cli.get("/tabelas").json()
+    assert len(t["servicos"]) > 300 and ["3513009", "Cotia/SP"] in t["municipios"]
 
 
 class SefinFalsa:
@@ -186,6 +249,8 @@ def test_aprovar_acha_o_a1_emite_em_teste_e_nao_duplica(cli, tmp_path, monkeypat
     cli.post("/certificados", json=a1(tmp_path))
     p = cli.post(f"/pedidos/{id}/aprovar", json={"funcionario": "Ana"}).json()
     assert p["status"] == "erro" and "Tentar de novo" in p["motivo"]
+    r = cli.post(f"/pedidos/{id}/editar", json=NOTA | {"valor": "1"})
+    assert r.status_code == 409 and "pode já ter saído" in r.json()["detail"]
     n = p["numero_dps"], p["serie_dps"]
     p = cli.post(f"/pedidos/{id}/aprovar", json={"funcionario": "Ana"}).json()
     assert p["status"] == "emitida" and p["teste"] and p["chave_acesso"] == "9" * 50

@@ -25,8 +25,11 @@ class Z(BaseHTTPRequestHandler):
         if self.path == "/_estado":
             return self._responder(200, ESTADO)
         if self.path == "/api/cnpj/v1/11222333000181":  # faz também o papel da consulta de CNPJ
-            return self._responder(200, {"razao_social": "PADARIA DE TESTE LTDA", "codigo_municipio_ibge": 3550308,
-                                         "municipio": "SAO PAULO", "uf": "SP", "opcao_pelo_simples": True})
+            return self._responder(200, {"razao_social": "CLINICA DE TESTE LTDA", "codigo_municipio_ibge": 3550308,
+                                         "municipio": "SAO PAULO", "uf": "SP", "opcao_pelo_simples": True,
+                                         "cnae_fiscal_descricao": "Atividades de fisioterapia", "cep": "01001000",
+                                         "descricao_tipo_de_logradouro": "PRACA", "logradouro": "DA SE", "numero": "1",
+                                         "bairro": "SE"})
         if self.headers.get("Authorization") != "Bearer sk_teste_123":
             return self._responder(401, {"error": "invalid"})
         if self.path.endswith("/zapi/status"):

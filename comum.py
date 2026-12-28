@@ -41,20 +41,54 @@ def cpf_valido(txt: str) -> str | None:
     return n
 
 
-def consultar_cnpj(cnpj: str, http: httpx.Client | None = None) -> dict | None:
-    """Razão social, município e Simples no cadastro público da Receita (BrasilAPI). None = não achei."""
+def _json(url: str, http: httpx.Client | None) -> dict:
     try:
-        base = os.getenv("CNPJ_URL_API") or "https://brasilapi.com.br"  # a variável serve para os testes
-        r = (http or httpx.Client(timeout=15)).get(f"{base}/api/cnpj/v1/{cnpj}")
+        r = (http or httpx.Client(timeout=15, follow_redirects=True)).get(url)
         d = r.json() if r.status_code == 200 else {}
-        if not d.get("razao_social") or not d.get("codigo_municipio_ibge"):
-            return None
-        return {"razao_social": d["razao_social"], "municipio_ibge": str(d["codigo_municipio_ibge"]),
-                "cidade": f"{d.get('municipio', '')}/{d.get('uf', '')}",
-                "simples": bool(d.get("opcao_pelo_simples") or d.get("opcao_pelo_mei")),
-                "mei": bool(d.get("opcao_pelo_mei"))}
+        return d if isinstance(d, dict) else {}
     except (httpx.HTTPError, ValueError):
+        return {}
+
+
+def _texto(d: dict, *campos: str) -> str:
+    return re.sub(r"\s+", " ", " ".join(str(d.get(c) or "") for c in campos)).strip()
+
+
+def consultar_cnpj(cnpj: str, http: httpx.Client | None = None) -> dict | None:
+    """Tudo que a nota aproveita do cadastro público da Receita. None = não achei em nenhuma das duas consultas."""
+    base = os.getenv("CNPJ_URL_API")  # a variável serve para os testes
+    urls = [f"{base}/api/cnpj/v1/{cnpj}"] if base else [f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}",
+                                                        f"https://minhareceita.org/{cnpj}"]
+    for url in urls:
+        d = _json(url, http)
+        if d.get("razao_social") and d.get("codigo_municipio_ibge"):
+            break
+    else:
         return None
+    tel = re.sub(r"\D", "", str(d.get("ddd_telefone_1") or ""))
+    outras = [str(a.get("descricao") or "") for a in d.get("cnaes_secundarios") or [] if isinstance(a, dict)]
+    ibge, cidade = str(d["codigo_municipio_ibge"]), f"{d.get('municipio', '')}/{d.get('uf', '')}"
+    return {"razao_social": d["razao_social"], "municipio_ibge": ibge, "cidade": cidade,
+            "simples": bool(d.get("opcao_pelo_simples") or d.get("opcao_pelo_mei")), "mei": bool(d.get("opcao_pelo_mei")),
+            "telefone": tel if len(tel) in (10, 11) else "", "email": _texto(d, "email").lower(),
+            "endereco": {"cep": re.sub(r"\D", "", str(d.get("cep") or "")).zfill(8), "municipio_ibge": ibge, "cidade": cidade,
+                         "logradouro": _texto(d, "descricao_tipo_de_logradouro", "logradouro"),
+                         "numero": _texto(d, "numero") or "S/N", "complemento": _texto(d, "complemento"),
+                         "bairro": _texto(d, "bairro")},
+            "atividades": [x for x in (_texto(d, "cnae_fiscal_descricao"), *outras) if x and "não informada" not in x.lower()]}
+
+
+def consultar_cep(cep: str, http: httpx.Client | None = None) -> dict | None:
+    """Rua, bairro e cidade de um CEP. municipio_ibge pode vir vazio: aí quem chama procura pelo nome da cidade."""
+    d = _json(f"https://viacep.com.br/ws/{cep}/json/", http)
+    if d.get("localidade"):
+        return {"logradouro": _texto(d, "logradouro"), "bairro": _texto(d, "bairro"), "municipio": d["localidade"],
+                "uf": d.get("uf", ""), "municipio_ibge": str(d.get("ibge") or "")}
+    d = _json(f"https://brasilapi.com.br/api/cep/v2/{cep}", http)
+    if d.get("city"):
+        return {"logradouro": _texto(d, "street"), "bairro": _texto(d, "neighborhood"), "municipio": d["city"],
+                "uf": d.get("state", ""), "municipio_ibge": ""}
+    return None
 
 
 def conferir_chaves(cfg: dict, http: httpx.Client | None = None) -> str | None:

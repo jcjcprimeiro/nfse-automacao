@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 import httpx
 
 from .config import Config
-from .dps import id_dps, montar_dps, para_bytes
+from .dps import conferir, id_dps, montar_dps, para_bytes
 from .modelos import Pedido
 
 # Municípios que emitem pelo padrão nacional. Preencher com a carteira real do escritório
@@ -15,6 +15,10 @@ from .modelos import Pedido
 MUNICIPIOS_NACIONAL: set[str] = {
     m.strip() for m in os.getenv("MUNICIPIOS_NACIONAL", "5208707,5201108").split(",") if m.strip()
 }
+
+
+class SemResposta(RuntimeError):
+    """O envio caiu no meio: a nota pode ter saído. Só uma nova tentativa, com o mesmo número, tira a dúvida."""
 
 
 class Emissor(ABC):
@@ -47,21 +51,26 @@ class EmissorNacional(Emissor):
         self._assinar = assinar_dps
 
     def emitir(self, p: Pedido) -> dict:
-        from .sefin import ClienteSefin
+        from .sefin import ClienteSefin, ErroSefin
 
+        if falta := conferir(p):
+            raise RuntimeError(falta)
         chave_pem, cert_pem = self.cofre.carregar(p.prestador.cnpj)  # confere validade e CNPJ
-        if p.prestador.regime == "simples_nacional" and not p.prestador.aliquota_simples:
-            raise RuntimeError("Falta a alíquota efetiva do Simples desta empresa. Preencha em Clientes.")
         dps = self._assinar(montar_dps(p, self.cfg.tp_amb), chave_pem, cert_pem)
         try:
             cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
             # Se uma tentativa anterior deste pedido passou sem a resposta chegar, busca a nota em vez de emitir outra.
             if chave := cliente.chave_da_dps(id_dps(p)):
                 return {**cliente.consultar(chave), "chave": chave}
-            return cliente.emitir(para_bytes(dps))
+            try:
+                return cliente.emitir(para_bytes(dps))
+            except ErroSefin as e:
+                if "E0014" in e.codigos and (chave := cliente.chave_da_dps(id_dps(p))):  # já tinha saído
+                    return {**cliente.consultar(chave), "chave": chave}
+                raise
         except httpx.HTTPError as e:
-            raise RuntimeError(f"A NFS-e Nacional não respondeu ({type(e).__name__}). Clique em Tentar de novo: "
-                               "se a nota tiver saído, o sistema encontra em vez de emitir outra.")
+            raise SemResposta(f"A NFS-e Nacional não respondeu ({type(e).__name__}). Clique em Tentar de novo: "
+                              "se a nota tiver saído, o sistema encontra em vez de emitir outra.")
 
 
 class EmissorProvedor(Emissor):

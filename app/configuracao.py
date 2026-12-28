@@ -1,18 +1,19 @@
-"""Tudo que o escritório configura e cadastra pelo painel: senha, WhatsApp, equipe, serviços, clientes e
+"""Tudo que o escritório configura e cadastra pelo painel: senha, WhatsApp, equipe, clientes e
 certificados. As chaves e senhas entram por aqui e nunca saem: as respostas dizem só se estão cadastradas."""
 import base64
 import binascii
 import os
 import re
 import secrets
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from comum import cnpj_valido, conferir_chaves, consultar_cnpj, gravar_env, telefone
+from comum import cnpj_valido, conferir_chaves, consultar_cep, consultar_cnpj, gravar_env, telefone
 
-from . import acesso, cadastro, fila
+from . import acesso, cadastro, fila, tabelas
 from .certificados import CofreCertificados, ErroCertificado
 from .modelos import Status
 from .whatsapp import conversa, webhook
@@ -67,8 +68,6 @@ def ver():
         "whatsapp": {"configurado": tem_chaves, "canal_final": canal[-4:] if tem_chaves else ""},
         "equipe": [n for n in os.getenv("PAINEL_EQUIPE", "").split(",") if n.strip()],
         "aviso": os.getenv("AVISO_EQUIPE", ""),
-        "servicos": [{"codigo": c, "descricao": s.descricao, "aliquota_iss": str(s.aliquota_iss)}
-                     for c, s in cadastro.SERVICOS.items()],
         "emissao": modo_emissao(),
         "notas_testadas": testadas(),
     }
@@ -129,19 +128,6 @@ def salvar_equipe(d: Equipe):
     return ver()
 
 
-class Servicos(BaseModel):
-    servicos: list[dict]
-
-
-@router.post("/configuracao/servicos", dependencies=local)
-def salvar_servicos(d: Servicos):
-    try:
-        cadastro.salvar_servicos(d.servicos)
-    except ValueError as e:
-        raise HTTPException(422, str(e))
-    return ver()
-
-
 class Emissao(BaseModel):
     modo: str
     confirmacao: str = ""
@@ -173,7 +159,18 @@ class Cliente(BaseModel):
     municipio_ibge: str
     regime: str = "simples_nacional"
     aliquota_simples: str = ""
+    inscricao_municipal: str = ""
+    servicos: list[dict] = []  # [{"codigo", "nome", "nbs"}]; o primeiro já vem escolhido na nota
     antes: dict | None = None  # {"telefone", "cnpj"} do cadastro que está sendo editado
+
+
+def percentual(txt: str, nome: str) -> Decimal | None:
+    t = txt.replace("%", "").replace(",", ".").strip()
+    if not t:
+        return None
+    if not re.fullmatch(r"\d{1,2}(\.\d{1,2})?", t) or not Decimal(t):
+        raise HTTPException(422, f"{nome} inválida. Escreva, por exemplo, 6,00.")
+    return Decimal(t)
 
 
 class Quem(BaseModel):
@@ -195,18 +192,34 @@ def cnpj(cnpj: str):
     achado = consultar_cnpj(n)
     if not achado:
         raise HTTPException(404, "Não achei esse CNPJ na consulta. Preencha os dados abaixo.")
-    return achado
+    return {**achado, "servicos_sugeridos": tabelas.sugerir(achado["atividades"])}
+
+
+@router.get("/cep/{cep}")
+def cep(cep: str):
+    n = re.sub(r"\D", "", cep)
+    achado = consultar_cep(n) if len(n) == 8 else None
+    if not achado:
+        raise HTTPException(404, "Não achei esse CEP. Preencha o endereço.")
+    ibge = achado["municipio_ibge"] or tabelas.ibge(achado["municipio"], achado["uf"])
+    return {**achado, "municipio_ibge": ibge, "cidade": tabelas.cidade(ibge) or f"{achado['municipio']}/{achado['uf']}"}
+
+
+@router.get("/tabelas")
+def tabelas_oficiais():
+    """Listas para as buscas do painel: serviços nacionais (com NBS) e municípios."""
+    return {"servicos": tabelas.servicos(), "municipios": tabelas.municipios()}
 
 
 @router.post("/clientes")
 def salvar_cliente(d: Cliente):
     if d.regime not in ("mei", "simples_nacional", "presumido", "real"):
         raise HTTPException(422, "Regime desconhecido.")
-    aliq = d.aliquota_simples.replace("%", "").replace(",", ".").strip()
-    if aliq and not re.fullmatch(r"\d{1,2}(\.\d{1,2})?", aliq):
-        raise HTTPException(422, "Alíquota do Simples inválida. Escreva, por exemplo, 6,00.")
+    aliq = percentual(d.aliquota_simples, "Alíquota do Simples") if d.regime == "simples_nacional" else None
     try:
-        c = cadastro.salvar_cliente({**d.model_dump(exclude={"antes"}), "aliquota_simples": aliq or None}, d.antes)
+        c = cadastro.salvar_cliente({**d.model_dump(exclude={"antes"}), "aliquota_simples": aliq,
+                                     "inscricao_municipal": d.inscricao_municipal.strip() or None,
+                                     "cidade": tabelas.cidade(d.municipio_ibge)}, d.antes)
     except ValueError as e:
         raise HTTPException(422, str(e))
     if d.antes:

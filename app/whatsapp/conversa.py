@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .. import cadastro, fila
-from ..modelos import Pedido, Prestador
+from .. import cadastro, fila, tabelas
+from ..modelos import Pedido, Prestador, Servico, ServicoCliente
 
 RE_DOC = re.compile(r"\b(\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b")
 RE_DOC_PONTUADO = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}")
@@ -47,14 +47,15 @@ def _valor(s: str) -> Decimal | None:
         return None
 
 
-def extrair(texto: str) -> dict:
+def extrair(texto: str, servicos: list[ServicoCliente] = ()) -> dict:
     d: dict = {}
     if m := RE_DOC.search(texto):
         d["tomador_documento"] = _dig(m.group(1))
     if m := RE_VALOR.search(texto):
         d["valor"] = _valor(m.group(1) or m.group(2))
-    if "170101" in cadastro.SERVICOS and re.search(r"consult|assessor", texto, re.I):
-        d["servico"] = "170101"
+    achados = [sv for sv in servicos if tabelas.palavras(sv.nome) & tabelas.palavras(texto)]
+    if len(achados) == 1:
+        d["servico"] = achados[0]
     return {k: v for k, v in d.items() if v}
 
 
@@ -76,8 +77,8 @@ def limpar_vencidas() -> None:
         SESSOES.pop(tel, None)
 
 
-def _servicos() -> list:  # lido a cada vez: a equipe pode mudar a lista no painel
-    return list(cadastro.SERVICOS.items())
+def _servicos(s: "Sessao") -> list[ServicoCliente]:
+    return cadastro.servicos_da(s.empresa)
 
 
 def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
@@ -92,7 +93,7 @@ def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
             return ["Vou chamar alguém da equipe. Horário: segunda a sexta, das 8h às 18h."]
         if not re.search(r"emitir|nota|nfs?-?e?\b", t, re.I):
             return ["Para pedir uma nota fiscal, escreva: emitir nota."]
-        s = SESSOES[tel] = Sessao(empresa=empresas[0], dados=extrair(t))
+        s = SESSOES[tel] = Sessao(empresa=empresas[0], dados=extrair(t, cadastro.servicos_da(empresas[0])))
         if s.dados.get("tomador_documento") == _dig(s.empresa.cnpj):
             del s.dados["tomador_documento"]  # o cliente citou o próprio CNPJ, não o de quem recebe
         # TODO: se o telefone tiver mais de uma empresa, perguntar qual
@@ -112,10 +113,20 @@ def responder(tel: str, texto: str, empresas: list[Prestador]) -> list[str]:
         p = fila.novo(Pedido(
             prestador=s.empresa, tomador_documento=s.dados["tomador_documento"],
             tomador_nome=s.dados["tomador_nome"],
-            servico=cadastro.SERVICOS[s.dados["servico"]].model_copy(update={"descricao": s.dados["descricao"]}),
+            servico=_servico(s),
             valor=s.dados["valor"], competencia=date.today(), origem="whatsapp", telefone_whatsapp=tel))
         return [f"Pedido nº {p.id} enviado ao escritório. A nota chega aqui mesmo."]
     return _proxima(s)
+
+
+def _servico(s: Sessao) -> Servico:
+    sv: ServicoCliente | None = s.dados["servico"]
+    texto = s.dados["descricao"]
+    if not sv:
+        return Servico(codigo_trib_nacional="", descricao=texto)
+    antigo = cadastro.SERVICOS.get(sv.codigo)
+    return Servico(codigo_trib_nacional=sv.codigo, nome=sv.nome, nbs=sv.nbs, descricao=texto,
+                   aliquota_iss=antigo.aliquota_iss if antigo else Decimal(0))
 
 
 def _guardar(s: Sessao, t: str) -> str | None:
@@ -134,9 +145,9 @@ def _guardar(s: Sessao, t: str) -> str | None:
         d["tomador_nome"] = nome
     elif s.etapa == "servico":
         i = int(t) - 1 if t.isdigit() else -1
-        if not 0 <= i < len(_servicos()):
-            return f"Responda com o número do serviço, de 1 a {len(_servicos())}."
-        d["servico"] = _servicos()[i][0]
+        if not 0 <= i < len(_servicos(s)):
+            return f"Responda com o número do serviço, de 1 a {len(_servicos(s))}."
+        d["servico"] = _servicos(s)[i]
     elif s.etapa == "valor":
         v = _valor(re.sub(r"[^\d.,]", "", t))
         if not v:
@@ -167,9 +178,12 @@ def _proxima(s: Sessao) -> list[str]:
         else:
             s.etapa = "tomador_nome"
             return msgs + ["Qual é o nome ou a razão social de quem vai receber a nota?"]
+    opcoes = _servicos(s)
+    if "servico" not in d and len(opcoes) < 2:  # um só não se pergunta; nenhum, a equipe escolhe antes de aprovar
+        d["servico"] = opcoes[0] if opcoes else None
     if "servico" not in d:
         s.etapa = "servico"
-        lista = "\n".join(f"{i + 1}. {sv.descricao}" for i, (_, sv) in enumerate(_servicos()))
+        lista = "\n".join(f"{i + 1}. {sv.nome}" for i, sv in enumerate(opcoes))
         return msgs + ["Qual serviço? Responda com o número:\n" + lista]
     if "valor" not in d:
         s.etapa = "valor"
@@ -178,8 +192,8 @@ def _proxima(s: Sessao) -> list[str]:
         s.etapa = "descricao"
         return msgs + ["O que deve aparecer na descrição da nota?"]
     s.etapa = "confirmacao"
-    sv = cadastro.SERVICOS[d["servico"]]
+    sv = d["servico"]
     return msgs + [f"Confira o pedido:\nQuem emite: {s.empresa.razao_social}\n"
                    f"Quem recebe: {d['tomador_nome']} ({_documento(d['tomador_documento'])})\n"
-                   f"Serviço: {sv.descricao}\nValor: {_reais(d['valor'])}\nDescrição: {d['descricao']}\n\n"
+                   f"{f'Serviço: {sv.nome}' + chr(10) if sv else ''}Valor: {_reais(d['valor'])}\nDescrição: {d['descricao']}\n\n"
                    "Responda Confirmar ou Corrigir."]

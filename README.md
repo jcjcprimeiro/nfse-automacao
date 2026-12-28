@@ -83,10 +83,12 @@ Preencher `MUNICIPIOS_NACIONAL` com a carteira real.
 
 ## Reforma Tributária (IBS/CBS)
 
-A DPS já leva o grupo `IBSCBS`. Em 2026 o destaque é informativo (CBS 0,9% e IBS 0,1%).
-A partir de 2027 a CBS é cobrada de fato: rever CST, `cClassTrib` e `cIndOp` por serviço e
-acompanhar a troca de leiaute para a DPS 1.02 (NT 009), que está na homologação e teve a
-entrada em produção adiada.
+A DPS sai no leiaute 1.02 (NT 009), o único aceito na produção restrita desde 07/12/2026. Em produção, ele tem
+endereço próprio (`https://sefin.nfse.gov.br/v2`). O grupo `IBSCBS` só vai na nota de quem não é do Simples: para o
+Simples ele passa a ser obrigatório em 2027. Antes disso, ligar em `app/dps.py` e rever CST, `cClassTrib` e `cIndOp`.
+
+Os serviços, as NBS e os municípios vêm das tabelas oficiais, em `app/tabelas_oficiais/` (refeitas por `gerar.py`).
+Os testes validam a DPS contra os esquemas oficiais do governo, em `tests/xsd/`.
 
 ## Rodar
 
@@ -138,7 +140,8 @@ emite a nota. No `.env`:
 - `DADOS_ARQUIVO=dados/pedidos.db`: pedidos e numeração sobrevivem a uma reinicialização. Conversas pela
   metade não: o cliente escreve "emitir nota" de novo.
 - `PAINEL_SENHA`: obrigatória para abrir o painel pelo túnel ou servidor. Use sempre HTTPS.
-- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`).
+- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`) na demonstração.
+  No escritório instalado, cada cliente tem os próprios serviços, escolhidos no painel.
 
 Notas feitas em simulação ou produção restrita avisam o cliente que são teste, sem valor fiscal.
 Limite atual: se um telefone tiver mais de uma empresa, o robô usa a primeira.
@@ -149,8 +152,14 @@ No PowerShell, sem precisar de administrador:
     irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/main/windows/instalar.ps1 | iex
 
 O instalador baixa tudo para `%LOCALAPPDATA%\RoboNotas` sem perguntar nada, cria o ícone **Notas Fiscais** na Área de
-Trabalho e abre o painel. Senha, WhatsApp (Z-API), equipe, serviços, clientes, certificados A1 e modo de emissão são
+Trabalho e abre o painel. Senha, WhatsApp (Z-API), equipe, clientes, certificados A1 e modo de emissão são
 cadastrados no painel, só no próprio computador. Rodar de novo atualiza e mantém tudo.
+
+No cadastro do cliente, o CNPJ traz razão social, cidade, regime e os serviços prováveis pela atividade; a equipe
+confirma o serviço na lista nacional (com a NBS) e preenche a alíquota efetiva do Simples. A nota tem os mesmos campos do
+Emissor Nacional: quem recebe com endereço, serviço, NBS, cidade da prestação, descontos, retenções e informações
+complementares. Pedido recusado pelo governo volta com o motivo e o botão **Corrigir**.
+Ainda não saem por aqui, e sim pelo portal: serviços que exigem dados de obra ou de evento e empresas fora do Simples.
 
 O pedido chega pelo WhatsApp ou pelo botão **Emitir nota fiscal**, e só sai depois que alguém aprova. Há três modos:
 pelo portal (a equipe emite no Emissor Nacional e registra a chave e o PDF), automática em teste (produção restrita) e
@@ -175,7 +184,7 @@ Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repo
 
 ## Antes de produção
 
-- Validar o XML contra o XSD oficial e conferir rotas e campos no manual da API (gov.br/nfse).
+- Emitir uma nota aceita na produção restrita com o certificado A1 real da empresa.
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
 - Gerar o DANFSe e enviar por e-mail/WhatsApp.
 - Integrar com o ERP do escritório.

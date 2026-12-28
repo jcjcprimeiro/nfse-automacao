@@ -19,6 +19,6 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install httpx==0.28.1 pytest -r requirements.txt
       - run: python tests/instalacao_windows.py ${{ github.sha }} ${{ matrix.parte }}
-      - name: Consulta de CNPJ na internet (só informa)
+      - name: Consultas de CNPJ e de CEP na internet (só informa)
         continue-on-error: true
-        run: python -c "import httpx; r=httpx.get('https://brasilapi.com.br/api/cnpj/v1/00000000000191'); print(r.status_code, r.text[:300])"
+        run: python -c "import comum; print(comum.consultar_cnpj('00000000000191')); print(comum.consultar_cep('01001000'))"

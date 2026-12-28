@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app import fila
 from app.main import app
+from app.modelos import ServicoCliente
 from app.whatsapp import conversa, webhook
 from app.whatsapp.canais import CanalMemoria
 
@@ -20,8 +21,10 @@ def setup_function():
 
 
 def test_extrai_dados_da_mensagem_livre():
-    d = conversa.extrair("emitir nota de R$ 1.500,00 para 08.765.432/0001-55, consultoria de dezembro")
-    assert d == {"tomador_documento": "08765432000155", "valor": Decimal("1500.00"), "servico": "170101"}
+    servicos = [ServicoCliente(codigo="170101", nome="Assessoria ou consultoria"),
+                ServicoCliente(codigo="070101", nome="Engenharia e congêneres")]
+    d = conversa.extrair("emitir nota de R$ 1.500,00 para 08.765.432/0001-55, consultoria de dezembro", servicos)
+    assert d == {"tomador_documento": "08765432000155", "valor": Decimal("1500.00"), "servico": servicos[0]}
 
 
 def test_conversa_pergunta_so_o_que_falta(monkeypatch):

@@ -37,7 +37,6 @@ WINDOWS = sys.platform == "win32"
 PORTA = int(os.getenv("ROBO_PORTA", "8000"))
 PORTA_CONTROLE = PORTA + 9  # só um robô por computador; também recebe o pedido de desligar
 DADOS = RAIZ / "dados"
-SERVICOS = RAIZ / "servicos.json"
 SITUACAO = DADOS / "situacao.json"
 CLOUDFLARED = RAIZ / "ferramentas" / "cloudflared.exe"
 SEM_JANELA = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
@@ -68,21 +67,19 @@ def whatsapp_conectado(cfg: dict, http: httpx.Client | None = None) -> bool | No
 
 
 def preparar() -> int:
-    """Primeira instalação: cria o .env sem perguntar nada. Senha, WhatsApp, equipe, serviços e clientes
+    """Primeira instalação: cria o .env sem perguntar nada. Senha, WhatsApp, equipe e clientes
     são cadastrados no painel, que até ter senha só abre neste computador."""
     if ENV.exists():
         return 0
     extras = [f"{k}={os.environ[k]}" for k in ("ZAPI_URL_API", "ZAPI_URL_ENVIO", "CNPJ_URL_API") if os.getenv(k)]
     ensaio.gravar_clientes([])
-    gravar_privado(SERVICOS, json.dumps([{"codigo": "170101", "descricao": "Assessoria ou consultoria",
-                                          "aliquota_iss": "0"}], ensure_ascii=False))
     gravar_privado(ENV, "\n".join([
         "# Criado pelo robo.py e mudado pelo painel. Tem senhas: não envie este arquivo a ninguém.",
         "PAINEL_MODO=escritorio", "PAINEL_USUARIO=equipe", "DADOS_ARQUIVO=dados/pedidos.db",
         "EMISSAO_MODO=manual", "MODO_SIMULADO=nao", "NFSE_AMBIENTE=producao_restrita", "PERMITIR_PRODUCAO=nao",
         "CERT_A1_PASTA=dados/certificados", "WHATSAPP_CANAL=zapi", "WHATSAPP_MODO=conversa",
         f"ZAPI_WEBHOOK_TOKEN={secrets.token_urlsafe(24)}",
-        "CLIENTES_ARQUIVO=clientes.json", "SERVICOS_ARQUIVO=servicos.json", *extras, ""]))
+        "CLIENTES_ARQUIVO=clientes.json", *extras, ""]))
     return 0
 
 

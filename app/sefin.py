@@ -37,7 +37,13 @@ class ClienteSefin:
 
     @staticmethod
     def _ler(r: httpx.Response) -> dict:
-        corpo = r.json() if r.content else {}
+        try:
+            corpo = r.json() if r.content else {}
+        except ValueError:  # página de erro no lugar da resposta: não dá para saber se a nota saiu
+            r.raise_for_status()
+            raise httpx.DecodingError("resposta ilegível")
+        if r.status_code >= 500 and not (corpo.get("erros") or corpo.get("erro")):
+            r.raise_for_status()
         if r.status_code >= 400:
             raise ErroSefin(r.status_code, corpo)
         return {"chave": corpo.get("chaveAcesso"), "xml": desempacotar_nfse(corpo), "bruto": corpo}
@@ -47,8 +53,10 @@ class ClienteSefin:
 
     def chave_da_dps(self, id_dps: str) -> str | None:
         """Se esta DPS já virou nota, devolve a chave. Use antes de enviar, para não duplicar."""
-        r = self.http.get(f"/dps/{id_dps}")
-        if r.status_code == 404:
+        r = self.http.get(f"/dps/{id_dps.removeprefix('DPS')}")  # a consulta pede só os 42 números (E2400)
+        if r.status_code >= 500:
+            r.raise_for_status()
+        if r.status_code >= 400:  # não achou, ou não quis dizer: enviar é seguro, a Sefin recusa número repetido (E0014)
             return None
         return self._ler(r)["chave"]
 
@@ -60,5 +68,6 @@ class ErroSefin(Exception):
         erros = erros if isinstance(erros, list) else [erros]
         textos = [" ".join(str(e.get(k) or e.get(k.lower()) or "") for k in ("Codigo", "Descricao", "Complemento")).strip()
                   for e in erros if isinstance(e, dict)]
+        self.codigos = [str(e.get("Codigo") or e.get("codigo") or "") for e in erros if isinstance(e, dict)]
         texto = "; ".join(t for t in textos if t) or json.dumps(corpo, ensure_ascii=False)
         super().__init__(f"A NFS-e Nacional recusou ({status}): {texto[:500]}")

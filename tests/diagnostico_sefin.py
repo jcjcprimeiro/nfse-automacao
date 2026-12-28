@@ -8,8 +8,8 @@ import ssl
 import httpx
 from cryptography import x509
 
-HOSTS = ["sefin.producaorestrita.nfse.gov.br", "sefin.nfse.gov.br"]
-ROTA = "/SefinNacional/nfse/" + "0" * 50
+HOSTS = {"sefin.producaorestrita.nfse.gov.br": "/SefinNacional", "sefin.nfse.gov.br": "/v2"}  # v2 = leiaute 1.02
+ROTA = "/nfse/" + "0" * 50
 
 
 def certificado_do_site(host: str) -> str:
@@ -20,7 +20,7 @@ def certificado_do_site(host: str) -> str:
 
 def tentar(rotulo: str, **opcoes) -> None:
     try:
-        r = httpx.get(f"https://{host}{ROTA}", timeout=30, **opcoes)
+        r = httpx.get(f"https://{host}{HOSTS[host]}{ROTA}", timeout=30, **opcoes)
         print(f"  {rotulo}: HTTP {r.status_code} {r.text[:160]!r}", flush=True)
     except Exception as e:  # noqa: BLE001  é só um diagnóstico
         print(f"  {rotulo}: {type(e).__name__}: {str(e)[:300]}", flush=True)
