@@ -40,7 +40,8 @@ def _dec(v: Decimal) -> str:
 def montar_dps(p: Pedido, tp_amb: str, agora: datetime | None = None) -> etree._Element:
     if p.numero_dps is None:
         raise ValueError("Pedido sem número de DPS")
-    agora = agora or datetime.now(BRT)
+    # Um minuto de folga: a Sefin recusa DPS com hora no futuro, e o relógio do computador pode estar adiantado.
+    agora = agora or datetime.now(BRT) - timedelta(minutes=1)
     raiz = etree.Element(f"{{{NS}}}DPS", nsmap={None: NS}, versao=VERSAO)
     inf = _sub(raiz, "infDPS", Id=id_dps(p))
     _sub(inf, "tpAmb", tp_amb)

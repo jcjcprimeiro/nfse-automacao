@@ -15,6 +15,15 @@ def test_dps_em_teste(pedido):
     assert xml.find(f".//{{{NS}}}toma/{{{NS}}}CNPJ").text == "45987321000108"
 
 
+def test_hora_de_emissao_com_folga(pedido):
+    from datetime import datetime, timedelta
+
+    from app.dps import BRT
+    xml = montar_dps(pedido, tp_amb="2")
+    folga = datetime.now(BRT) - datetime.fromisoformat(xml.findtext(f".//{{{NS}}}dhEmi"))
+    assert timedelta(seconds=30) < folga < timedelta(minutes=3)
+
+
 def test_regra_do_simples(pedido):
     """ME/EPP: regApTribSN e pTotTribSN; indTotTrib é recusado (erro E0712) e o IBS/CBS é opcional em 2026."""
     pedido.prestador.regime, pedido.prestador.aliquota_simples = "simples_nacional", Decimal("6")
