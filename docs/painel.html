@@ -772,11 +772,12 @@ const post=(path,dados)=>api(path,{method:'POST',body:JSON.stringify(dados)});
 const fone=t=>{t=dig(t).replace(/^55(?=\d{10,11}$)/,'');return t.length>9?`(${t.slice(0,2)}) ${t.slice(2,-4)}-${t.slice(-4)}`:t};
 const REGIMES=[['simples_nacional','Simples Nacional (ME ou EPP)'],['mei','MEI'],['presumido','Lucro Presumido'],['real','Lucro Real']];
 const lerArquivo=f=>new Promise((ok,erro)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>erro(new Error('Não consegui ler o arquivo.'));r.readAsDataURL(f)});
-/* Igual ao form(), mas espera o servidor: só fecha se deu certo. */
+/* Igual ao form(), mas espera o servidor: só fecha se deu certo. enviar() devolve o aviso a mostrar,
+   ou uma função para rodar com a tela já atualizada. */
 function formSrv(titulo,campos,enviar,o={}){
   return form(titulo,campos,v=>{
     const b=$('#f .df .pri');b.disabled=true;
-    enviar(v).then(async m=>{$('#dlg').close();if(m)toast(m);await syncSrv(true);render();}).catch(e=>{b.disabled=false;$('#ferr').textContent=e.message==='Failed to fetch'?'O programa não respondeu. Abra de novo pelo ícone da Área de Trabalho.':e.message});
+    enviar(v).then(async m=>{$('#dlg').close();if(typeof m=='string')toast(m);await syncSrv(true);render();if(typeof m=='function')m();}).catch(e=>{b.disabled=false;$('#ferr').textContent=e.message==='Failed to fetch'?'O programa não respondeu. Abra de novo pelo ícone da Área de Trabalho.':e.message});
     return 'Um momento…';
   },o);
 }
@@ -871,7 +872,7 @@ function ofNota(i){
     if(!(valor>0))throw new Error('Informe um valor maior que zero.');
     if(!v.desc)throw new Error('Escreva a descrição do serviço.');
     const p=await post('/notas',{telefone:c.telefone,cnpj:c.cnpj,tomador_documento:doc,tomador_nome:v.nome,tomador_email:v.email,servico:v.serv,descricao:v.desc,valor:valor.toFixed(2),competencia:v.comp,avisar:!!v.av});
-    F.nota='aguardando_aprovacao';location.hash='#notas';setTimeout(()=>aprovar(p.id),400);return '';
+    F.nota='aguardando_aprovacao';location.hash='#notas';return ()=>aprovar(p.id);
   },{ok:'Conferir'});
   buscarCnpj('doc',r=>$('#f_nome').value=r.razao_social);
 }
