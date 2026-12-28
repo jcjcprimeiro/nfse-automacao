@@ -69,7 +69,7 @@ def instalar(respostas: list[tuple[str, str]]) -> str:
         assert pergunta in tela[0][visto:], f"a pergunta não apareceu: {pergunta}"
         visto = tela[0].index(pergunta, visto) + len(pergunta)
         term.write(resposta + "\r\n")
-    assert ate(lambda: not term.isalive(), 600), "a instalação não terminou"
+    assert ate(lambda: not term.isalive(), 900), "a instalação não terminou"
     time.sleep(2)
     return tela[0]
 
@@ -101,7 +101,7 @@ def dizer(texto: str, de: str = CLIENTE) -> bool:
     try:
         return httpx.post(estado()["webhook"], json=corpo, timeout=30).status_code == 200
     except httpx.HTTPError as e:
-        print("  ainda não:", type(e).__name__, flush=True)
+        print("  ainda não:", type(e).__name__, e, flush=True)
         return False
 
 
@@ -179,14 +179,14 @@ def main() -> None:
     cadastros = estado()["cadastros"]
     pid, = processos("pythonw.exe")
     matar(pid)
-    assert ate(lambda: estado()["cadastros"] > cadastros, 240), "não voltou"
+    assert ate(lambda: estado()["cadastros"] > cadastros, 600), "não voltou"
     assert ate(lambda: robo("situacao").returncode == 0, 60)
     assert len(processos("cloudflared.exe")) == 1, "sobrou túnel aberto"
 
     passo("O túnel é derrubado e volta com outro endereço")
     velho = estado()["webhook"]
     matar(processos("cloudflared.exe")[0])
-    assert ate(lambda: estado()["webhook"] != velho, 240), "não voltou"
+    assert ate(lambda: estado()["webhook"] != velho, 600), "não voltou"
     conversa("emitir nota")
 
     passo("Cópia do dia")
@@ -216,7 +216,7 @@ def main() -> None:
     assert not INICIAR.exists() and estado()["webhook"] is None
     assert "ZAPI_WEBHOOK_ID" not in (PASTA / ".env").read_text(encoding="utf-8")
     assert ate(lambda: not processos("pythonw.exe") and not processos("cloudflared.exe"), 30)
-    passo("Tudo certo")
+    passo(f"Tudo certo. Vezes em que o endereço ainda não valia: {estado()['recusas']}")
 
 
 if __name__ == "__main__":

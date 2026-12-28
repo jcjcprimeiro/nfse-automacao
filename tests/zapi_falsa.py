@@ -4,10 +4,12 @@
 GET /_estado mostra o que chegou.
 """
 import json
+import socket
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
 
-ESTADO: dict = {"webhook": None, "mensagens": [], "cadastros": 0}
+ESTADO: dict = {"webhook": None, "mensagens": [], "cadastros": 0, "recusas": 0}
 
 
 class Z(BaseHTTPRequestHandler):
@@ -34,6 +36,11 @@ class Z(BaseHTTPRequestHandler):
     def _gravar(self):
         corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if "/webhooks" in self.path:
+            try:  # a Z-API de verdade recusa endereço que ela ainda não encontra
+                socket.getaddrinfo(urlsplit(corpo["url"]).hostname, 443)
+            except OSError:
+                ESTADO["recusas"] += 1
+                return self._responder(400, {"error": "url must resolve only to public addresses"})
             ESTADO["webhook"], ESTADO["cadastros"] = corpo["url"], ESTADO["cadastros"] + 1
             return self._responder(201 if self.command == "POST" else 200, {"id": "wh1"})
         ESTADO["mensagens"].append(corpo)

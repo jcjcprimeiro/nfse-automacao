@@ -40,6 +40,7 @@ SITUACAO = DADOS / "situacao.json"
 CLOUDFLARED = RAIZ / "ferramentas" / "cloudflared.exe"
 SEM_JANELA = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 COPIAS_GUARDADAS = 60
+ESPERA_ENDERECO = 30
 log = logging.getLogger("robo")
 
 
@@ -319,7 +320,8 @@ class Robo:
                 self.erro = "Sem conexão com a internet ou com o túnel. Tentando de novo."
                 self.espera = min(self.espera * 2, 300)
                 self.reabrir("o anterior caiu ou não abriu")
-            self.proximo_cadastro = time.monotonic() + 10  # o endereço é novo: espera ele se espalhar
+            # Quem procura o endereço novo cedo demais guarda por vários minutos que ele não existe.
+            self.proximo_cadastro = time.monotonic() + ESPERA_ENDERECO
             return
         if self.cadastrado != t.url:
             if agora < self.proximo_cadastro:
@@ -330,8 +332,8 @@ class Robo:
                 self.erro = "Esperando o endereço novo valer." if "must resolve" in erro else f"Problema: {erro}"
                 log.warning("Cadastro na Z-API: %s", erro)
                 self.proximo_cadastro = time.monotonic() + 20
-                if agora - self.aberto_em > 600 and "must resolve" in erro:
-                    self.reabrir("a Z-API não aceitou o endereço em 10 minutos")
+                if agora - self.aberto_em > 240 and "must resolve" in erro:
+                    self.reabrir("a Z-API não achou o endereço em 4 minutos; um novo costuma resolver")
                 return
             self.cadastrado, self.erro, self.espera = t.url, "", 15.0
             self.proxima_prova = time.monotonic() + 30
@@ -562,7 +564,7 @@ def retirar() -> int:
 
 
 COMANDOS = {"configurar": configurar, "cliente": cliente, "rodar": rodar, "vigiar": vigiar,
-            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(300)}
+            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(600)}
 
 if __name__ == "__main__":
     comando = COMANDOS.get(sys.argv[1] if len(sys.argv) > 1 else "")

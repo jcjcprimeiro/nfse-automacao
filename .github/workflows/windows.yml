@@ -9,6 +9,7 @@ jobs:
   instalar:
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { vez: [1, 2, 3] } }  # o túnel é real: uma vez só não prova
     env: { PYTHONUTF8: "1" }
     steps:
       - uses: actions/checkout@v4
