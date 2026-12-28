@@ -1,13 +1,13 @@
 """Robô de notas no computador do escritório: configura, liga e se mantém no ar.
 
-    robo.py configurar   perguntas da instalação (chaves da Z-API, equipe, serviços, clientes)
-    robo.py cliente      mostra, inclui ou remove clientes, sem desligar o robô
+    robo.py preparar     primeira instalação: cria a configuração, que é completada no painel
     robo.py vigiar       liga o robô e liga de novo se ele parar (é o que inicia com o Windows)
+    robo.py abrir        mostra o painel numa janela própria (e liga o robô, se precisar)
     robo.py situacao     mostra se está tudo funcionando
     robo.py parar        desliga
     robo.py retirar      desliga de vez neste computador, para o robô ir para outro
 
-Modo piloto: o robô recebe os pedidos e a equipe emite as notas no Emissor Nacional.
+Clientes, certificados, WhatsApp e modo de emissão são configurados no painel (app/configuracao.py).
 """
 import json
 import logging
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
@@ -29,7 +30,8 @@ import httpx
 from dotenv import dotenv_values
 
 import ensaio
-from ensaio import CLIENTES, ENV, RAIZ, RE_TUNEL, gravar_privado, perguntar, telefone
+from comum import gravar_env, gravar_privado
+from ensaio import CLIENTES, ENV, RAIZ, RE_TUNEL, perguntar
 
 WINDOWS = sys.platform == "win32"
 PORTA = int(os.getenv("ROBO_PORTA", "8000"))
@@ -43,114 +45,14 @@ COPIAS_GUARDADAS = 60
 log = logging.getLogger("robo")
 
 
-# ---------- perguntas da instalação ----------
-
-def cnpj_valido(txt: str) -> str | None:
-    n = re.sub(r"\D", "", txt)
-    if len(n) != 14 or len(set(n)) == 1:
-        return None
-    for tam in (12, 13):
-        pesos = [*range(tam - 7, 1, -1), *range(9, 1, -1)]
-        resto = sum(int(a) * b for a, b in zip(n, pesos)) % 11
-        if int(n[tam]) != (0 if resto < 2 else 11 - resto):
-            return None
-    return n
-
-
-def consultar_cnpj(cnpj: str, http: httpx.Client | None = None) -> dict | None:
-    """Razão social, município e Simples no cadastro público da Receita (BrasilAPI). None = não achei."""
-    try:
-        base = os.getenv("CNPJ_URL_API") or "https://brasilapi.com.br"  # a variável serve para os testes
-        r = (http or httpx.Client(timeout=15)).get(f"{base}/api/cnpj/v1/{cnpj}")
-        d = r.json() if r.status_code == 200 else {}
-        if not d.get("razao_social") or not d.get("codigo_municipio_ibge"):
-            return None
-        return {"razao_social": d["razao_social"], "municipio_ibge": str(d["codigo_municipio_ibge"]),
-                "cidade": f"{d.get('municipio', '')}/{d.get('uf', '')}",
-                "simples": bool(d.get("opcao_pelo_simples") or d.get("opcao_pelo_mei"))}
-    except (httpx.HTTPError, ValueError):
-        return None
-
+# ---------- configuração ----------
 
 def sim(rotulo: str) -> bool:
     return perguntar(f"{rotulo} (s/n)", lambda t: {"s": "sim", "n": "nao"}.get(t[:1].lower())) == "sim"
 
 
-def _texto(t: str) -> str | None:
-    return t if len(t) >= 2 else None
-
-
-def _chave(t: str) -> str | None:
-    return t if re.fullmatch(r"[A-Za-z0-9._~+/=:-]{8,}", t) else None
-
-
 def ler_clientes() -> list[dict]:
     return json.loads(CLIENTES.read_text(encoding="utf-8")) if CLIENTES.exists() else []
-
-
-def incluir_cliente(proibidos: tuple[str, ...] = ()) -> None:
-    lista = ler_clientes()
-    cnpj = perguntar("CNPJ da empresa", cnpj_valido)
-    achado = consultar_cnpj(cnpj)
-    if achado:
-        print(f"  Encontrei: {achado['razao_social']}, {achado['cidade']}, "
-              f"{'Simples ou MEI' if achado['simples'] else 'fora do Simples'}")
-        if not sim("  Está certo?"):
-            achado = None
-    if not achado:
-        achado = {"razao_social": perguntar("Razão social", _texto),
-                  "municipio_ibge": perguntar("Código IBGE do município, 7 números (São Paulo é 3550308)",
-                                              lambda t: t if re.fullmatch(r"\d{7}", t) else None),
-                  "simples": sim("É do Simples Nacional ou MEI?")}
-    regime = "simples_nacional" if achado["simples"] else \
-        {"p": "presumido", "r": "real"}[perguntar("Lucro presumido ou real? (p/r)",
-                                                 lambda t: t[:1].lower() if t[:1].lower() in ("p", "r") else None)]
-    while True:
-        tel = perguntar("Celular que vai pedir as notas, com DDD", telefone)
-        if tel in proibidos:
-            print("  Esse é o número da equipe. Use o celular do cliente.")
-        elif any(c["telefone"] == tel and c["cnpj"] != cnpj for c in lista):
-            print("  Esse celular já pede notas por outra empresa. Por enquanto é uma empresa por celular.")
-        else:
-            break
-    lista = [c for c in lista if c["telefone"] != tel]
-    ensaio.gravar_clientes([*lista, {"telefone": tel, "cnpj": cnpj, "razao_social": achado["razao_social"],
-                                     "municipio_ibge": achado["municipio_ibge"], "regime": regime}])
-    print(f"  Incluído. Agora são {len(lista) + 1} celular(es) cadastrado(s).")
-
-
-def perguntar_servicos() -> list[dict]:
-    print("\nServiços que os clientes mais faturam. O cliente escolhe um deles na conversa.")
-    print("O código é o de tributação nacional, com 6 números (ex.: 170101). O contador confirma.\n")
-    lista: list[dict] = []
-    while True:
-        cod = input("Código do serviço (Enter para terminar): ").strip()
-        if not cod and lista:
-            return lista
-        cod = re.sub(r"\D", "", cod)
-        if len(cod) != 6 or any(s["codigo"] == cod for s in lista):
-            print("  Preciso de um código com 6 números, sem repetir.")
-            continue
-        # A alíquota não é usada com emissão manual: quem calcula é o Emissor Nacional.
-        lista.append({"codigo": cod, "descricao": perguntar("Nome do serviço, como o cliente entende", _texto),
-                      "aliquota_iss": "0"})
-
-
-def conferir_chaves(cfg: dict, http: httpx.Client | None = None) -> str | None:
-    """Pergunta à Z-API pelo canal. Devolve o motivo se as chaves não servirem."""
-    base = cfg.get("ZAPI_URL_API") or "https://api.omni.z-api.io"
-    try:
-        r = (http or httpx.Client(timeout=20)).get(f"{base}/v1/channels/{cfg['ZAPI_INSTANCIA']}/webhooks",
-                                                   headers={"Authorization": f"Bearer {cfg['ZAPI_SECRET_KEY']}"})
-    except httpx.HTTPError as e:
-        return f"não consegui falar com a Z-API ({type(e).__name__}). Confira a internet"
-    if r.status_code < 300:
-        return None
-    if r.status_code in (401, 403):
-        return "a Z-API não aceitou a Secret Key. Ela começa com sk_ (a que começa com pk_ não serve)"
-    if r.status_code == 404:
-        return "a Z-API não achou esse ID do canal"
-    return f"a Z-API respondeu {r.status_code}: {r.text[:200]}"
 
 
 def whatsapp_conectado(cfg: dict, http: httpx.Client | None = None) -> bool | None:
@@ -165,54 +67,22 @@ def whatsapp_conectado(cfg: dict, http: httpx.Client | None = None) -> bool | No
         return None
 
 
-def montar_env(canal: str, token: str, secreta: str, senha: str, equipe: str, aviso: str) -> str:
-    extras = [f"{k}={os.environ[k]}" for k in ("ZAPI_URL_API", "ZAPI_URL_ENVIO") if os.getenv(k)]  # testes
-    return "\n".join([
-        "# Criado pelo robo.py. Tem senhas: não envie este arquivo a ninguém.",
-        "NFSE_AMBIENTE=producao_restrita", "PERMITIR_PRODUCAO=nao", "MODO_SIMULADO=sim",
-        "EMISSAO_MODO=manual", "DADOS_ARQUIVO=dados/pedidos.db",
-        "PAINEL_USUARIO=equipe", f"PAINEL_SENHA={senha}", f"PAINEL_EQUIPE={equipe}", f"AVISO_EQUIPE={aviso}",
-        "WHATSAPP_CANAL=zapi", "WHATSAPP_MODO=conversa",
-        f"ZAPI_INSTANCIA={canal}", f"ZAPI_TOKEN={token}", f"ZAPI_SECRET_KEY={secreta}",
-        f"ZAPI_WEBHOOK_TOKEN={secrets.token_urlsafe(24)}",
-        "CLIENTES_ARQUIVO=clientes.json", "SERVICOS_ARQUIVO=servicos.json", *extras, ""])
-
-
-def configurar() -> int:
+def preparar() -> int:
+    """Primeira instalação: cria o .env sem perguntar nada. Senha, WhatsApp, equipe, serviços e clientes
+    são cadastrados no painel, que até ter senha só abre neste computador."""
     if ENV.exists():
-        print("O robô já está configurado neste computador.")
-        if not sim("Quer responder tudo de novo? Os pedidos já recebidos continuam salvos"):
-            return 0
-    print("\n1 de 4. Chaves da Z-API (app.omni.z-api.io). Cole com o botão direito do mouse.\n")
-    while True:
-        canal = perguntar("ID do canal", _chave)
-        token = perguntar("Token do canal", _chave)
-        secreta = perguntar("Secret Key", _chave)
-        erro = conferir_chaves({"ZAPI_INSTANCIA": canal, "ZAPI_SECRET_KEY": secreta,
-                                "ZAPI_URL_API": os.getenv("ZAPI_URL_API")})
-        if not erro:
-            print("  A Z-API reconheceu as chaves.")
-            break
-        print(f"\n  Não deu certo: {erro}.")
-        if sim("  Quer continuar assim mesmo? Responda n para colar de novo"):
-            break
-    print("\n2 de 4. Equipe do escritório\n")
-    equipe = perguntar("Quem vai emitir as notas (nomes separados por vírgula)", _texto)
-    aviso = ""
-    if sim("Quer que o robô avise a equipe por WhatsApp quando chegar um pedido?"):
-        aviso = perguntar("Celular da equipe, com DDD (não pode ser o que leu o QR code)", telefone)
-    print("\n3 de 4. Serviços")
-    servicos = perguntar_servicos()
-    print("\n4 de 4. Clientes que podem pedir nota pelo WhatsApp\n")
-    if CLIENTES.exists() and not sim("Manter os clientes já cadastrados?"):
-        ensaio.gravar_clientes([])
-    while not ler_clientes() or sim("Incluir mais um cliente?"):
-        incluir_cliente((aviso,) if aviso else ())
-    senha = "-".join(secrets.token_hex(2) for _ in range(4))
-    gravar_privado(SERVICOS, json.dumps(servicos, ensure_ascii=False, indent=1))
-    gravar_privado(ENV, montar_env(canal, token, secreta, senha, equipe, aviso))
-    print("\nTudo configurado. Anote o acesso ao painel e guarde em lugar seguro:")
-    print(f"\n   Endereço: http://localhost:{PORTA}\n   Usuário:  equipe\n   Senha:    {senha}\n")
+        return 0
+    extras = [f"{k}={os.environ[k]}" for k in ("ZAPI_URL_API", "ZAPI_URL_ENVIO", "CNPJ_URL_API") if os.getenv(k)]
+    ensaio.gravar_clientes([])
+    gravar_privado(SERVICOS, json.dumps([{"codigo": "170101", "descricao": "Assessoria ou consultoria",
+                                          "aliquota_iss": "0"}], ensure_ascii=False))
+    gravar_privado(ENV, "\n".join([
+        "# Criado pelo robo.py e mudado pelo painel. Tem senhas: não envie este arquivo a ninguém.",
+        "PAINEL_MODO=escritorio", "PAINEL_USUARIO=equipe", "DADOS_ARQUIVO=dados/pedidos.db",
+        "EMISSAO_MODO=manual", "MODO_SIMULADO=nao", "NFSE_AMBIENTE=producao_restrita", "PERMITIR_PRODUCAO=nao",
+        "CERT_A1_PASTA=dados/certificados", "WHATSAPP_CANAL=zapi", "WHATSAPP_MODO=conversa",
+        f"ZAPI_WEBHOOK_TOKEN={secrets.token_urlsafe(24)}",
+        "CLIENTES_ARQUIVO=clientes.json", "SERVICOS_ARQUIVO=servicos.json", *extras, ""]))
     return 0
 
 
@@ -311,6 +181,12 @@ class Robo:
     def volta(self) -> None:
         agora = time.monotonic()
         t = self.tunel
+        antes, self.cfg = self.cfg.get("ZAPI_INSTANCIA"), dotenv_values(ENV)  # as chaves podem ter mudado no painel
+        if not all(self.cfg.get(k) for k in ("ZAPI_INSTANCIA", "ZAPI_TOKEN", "ZAPI_SECRET_KEY", "PAINEL_SENHA")):
+            self.erro = "Falta conectar o WhatsApp. No painel, abra Configurações."
+            return  # sem senha no painel, o túnel nem abre
+        if self.cfg["ZAPI_INSTANCIA"] != antes:
+            self.cadastrado, self.sem_celular = "", False
         if not t.pronto:
             self.cadastrado = ""
             if not self.aberto_em:
@@ -324,7 +200,6 @@ class Robo:
         if self.cadastrado != t.url:
             if agora < self.proximo_cadastro:
                 return
-            self.cfg = dotenv_values(ENV)  # pega o id do webhook gravado da última vez
             erro = ensaio.cadastrar_webhook(self.cfg, f"{t.url}/whatsapp/zapi?token={self.cfg['ZAPI_WEBHOOK_TOKEN']}")
             if erro:
                 self.erro = "Esperando o endereço novo valer." if "must resolve" in erro else f"Problema: {erro}"
@@ -383,22 +258,23 @@ def fechar_tunel_perdido() -> None:
 class SemChaves(logging.Formatter):
     """O log pode ser mandado para quem dá suporte: troca as chaves por ***."""
 
-    def __init__(self, cfg: dict) -> None:
+    def __init__(self) -> None:
         super().__init__("%(asctime)s %(levelname)s %(name)s: %(message)s")
-        self.chaves = [v for k, v in cfg.items() if v and re.search(r"TOKEN|SECRET|SENHA|INSTANCIA", k)]
 
     def format(self, record: logging.LogRecord) -> str:
         texto = super().format(record)
-        for chave in self.chaves:
+        # Lido a cada linha: as chaves podem ter acabado de mudar no painel.
+        for chave in [v for k, v in os.environ.items()
+                      if len(v) > 3 and re.match(r"(ZAPI|PAINEL)_.*(TOKEN|SECRET|SENHA|INSTANCIA)", k)]:
             texto = texto.replace(chave, "***")
         return texto
 
 
-def preparar_log(cfg: dict) -> None:
+def preparar_log() -> None:
     DADOS.mkdir(exist_ok=True)
     saida = logging.handlers.RotatingFileHandler(DADOS / "robo.log", maxBytes=1_000_000, backupCount=3,
                                                  encoding="utf-8")
-    saida.setFormatter(SemChaves(cfg))
+    saida.setFormatter(SemChaves())
     logging.basicConfig(level=logging.INFO, handlers=[saida])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # o endereço da Z-API leva o token do canal
 
@@ -418,7 +294,7 @@ def travar() -> socket.socket | None:
 
 def rodar() -> int:
     if not ENV.exists():
-        print("Falta configurar: robo.py configurar")
+        print("Falta instalar: robo.py preparar")
         return 0
     trava = travar()
     if not trava:
@@ -426,7 +302,7 @@ def rodar() -> int:
         return 0
     os.chdir(RAIZ)
     cfg = dotenv_values(ENV)
-    preparar_log(cfg)
+    preparar_log()
     os.environ.update({k: v or "" for k, v in cfg.items()})
     import uvicorn
 
@@ -444,6 +320,7 @@ def rodar() -> int:
     fechar_tunel_perdido()
     nao_dormir()
     robo = Robo(cfg)
+    sistema.ROBO["situacao"] = robo.situacao()
     try:
         while not parar_agora.wait(5):
             if not fio.is_alive():
@@ -478,6 +355,27 @@ def ligado() -> bool:
     return responde(f"http://127.0.0.1:{PORTA}/status")
 
 
+def navegador() -> list[str] | None:
+    """O Edge abre o painel numa janela só dele, sem abas nem endereço, como um programa."""
+    for base in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        edge = Path(os.getenv(base, "")) / "Microsoft/Edge/Application/msedge.exe"
+        if edge.is_file():
+            return [str(edge), f"--app=http://localhost:{PORTA}/"]
+    return None
+
+
+def abrir() -> int:
+    """Ícone da Área de Trabalho: liga o robô, se estiver desligado, e mostra o painel."""
+    if not ligado():
+        subprocess.Popen([sys.executable, str(RAIZ / "robo.py"), "vigiar"], cwd=RAIZ, **SEM_JANELA)
+        ensaio.esperar(ligado, 60)
+    if programa := navegador():
+        subprocess.Popen(programa)
+    else:
+        webbrowser.open(f"http://localhost:{PORTA}/")
+    return 0
+
+
 def parar() -> int:
     try:
         socket.create_connection(("127.0.0.1", PORTA_CONTROLE), timeout=5).close()
@@ -499,32 +397,12 @@ def situacao(espera: float = 0) -> int:
             break
         time.sleep(3)
     if not d:
-        print("\nROBÔ DESLIGADO. Use o atalho 4, Ligar o robo.")
+        print("\nROBÔ DESLIGADO. Abra o ícone Notas Fiscais, na Área de Trabalho.")
         print(f"Se ele não ligar, o motivo está no arquivo {DADOS / 'robo.log'}")
         return 1
     print(f"\n{'TUDO LIGADO' if d['ok'] else 'COM PROBLEMA'}: {d['texto']}")
     print(f"Painel: http://localhost:{PORTA}   Clientes cadastrados: {len(ler_clientes())}")
     return 0 if d["ok"] else 1
-
-
-def cliente() -> int:
-    if not ENV.exists():
-        print("Falta configurar o robô antes de incluir clientes.")
-        return 1
-    lista = ler_clientes()
-    print("Clientes que podem pedir nota:\n")
-    for i, c in enumerate(lista, 1):
-        print(f"  {i}. {c['razao_social']}, celular {c['telefone']}")
-    if perguntar("\nIncluir ou remover? (i/r)", lambda t: t[:1].lower() if t[:1].lower() in ("i", "r") else None) == "r":
-        n = perguntar("Número da lista", lambda t: t if t.isdigit() and 1 <= int(t) <= len(lista) else None)
-        fora = lista.pop(int(n) - 1)
-        ensaio.gravar_clientes(lista)
-        print(f"  {fora['razao_social']} não pede mais nota por esse celular. Os pedidos já feitos continuam no painel.")
-    else:
-        aviso = dotenv_values(ENV).get("AVISO_EQUIPE")
-        incluir_cliente((aviso,) if aviso else ())
-    print("  Já está valendo, não precisa reiniciar.")
-    return 0
 
 
 def apagar_webhook(cfg: dict, http: httpx.Client | None = None) -> bool:
@@ -540,8 +418,7 @@ def apagar_webhook(cfg: dict, http: httpx.Client | None = None) -> bool:
         return False
     if r.status_code >= 300 and r.status_code != 404:
         return False
-    linhas = [x for x in ENV.read_text(encoding="utf-8").splitlines() if not x.startswith("ZAPI_WEBHOOK_ID=")]
-    gravar_privado(ENV, "\n".join([*linhas, ""]))
+    gravar_env(ENV, ZAPI_WEBHOOK_ID=None)
     return True
 
 
@@ -563,7 +440,7 @@ def retirar() -> int:
     return 1
 
 
-COMANDOS = {"configurar": configurar, "cliente": cliente, "rodar": rodar, "vigiar": vigiar,
+COMANDOS = {"preparar": preparar, "rodar": rodar, "vigiar": vigiar, "abrir": abrir,
             "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(900)}
 
 if __name__ == "__main__":

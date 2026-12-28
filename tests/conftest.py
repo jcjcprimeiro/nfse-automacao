@@ -1,7 +1,11 @@
+import os
+import tempfile
 from datetime import date
 from decimal import Decimal
 
 import pytest
+
+os.environ["ENV_ARQUIVO"] = os.path.join(tempfile.mkdtemp(), ".env")  # o painel grava configuração: nunca na real
 
 from app.modelos import Pedido, Prestador, Servico
 

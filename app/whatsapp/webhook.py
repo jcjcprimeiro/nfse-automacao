@@ -20,7 +20,9 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from .. import cadastro, fila
+from comum import fmt_telefone
+
+from .. import arquivos, cadastro, fila
 from ..modelos import Pedido
 from . import conversa
 from .canais import Canal, criar_canal
@@ -38,7 +40,7 @@ def canal() -> Canal:
     return _canal
 
 
-def usar_canal(c: Canal) -> None:  # para testes
+def usar_canal(c: Canal | None) -> None:  # testes, ou None para ler de novo as chaves mudadas no painel
     global _canal
     _canal = c
 
@@ -187,29 +189,37 @@ def avisar_equipe(p: Pedido) -> None:
     if not tel:
         return
     try:
-        canal().enviar_texto(tel, f"Novo pedido de nota nº {p.id}: {p.prestador.razao_social} para "
-                                  f"{p.tomador_nome}. Está no painel, em Notas fiscais.")
+        canal().enviar_texto(tel, f"Novo pedido de nota nº {p.id}, do WhatsApp {fmt_telefone(p.telefone_whatsapp or '')}: "
+                                  f"{p.prestador.razao_social} para {p.tomador_nome}. Está no painel, em Notas fiscais.")
     except Exception:  # o pedido já está no painel: a falha do aviso não pode atrapalhar o cliente
         log.exception("Aviso à equipe sobre o pedido %s não foi entregue", p.id)
 
 
+CONSULTA = "https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave="
+
+
 def avisar_emissao(p: Pedido) -> None:
-    if p.origem != "whatsapp" or not p.telefone_whatsapp:
-        return
     tel = p.telefone_whatsapp
+    if not tel or (p.origem != "whatsapp" and p.status.value != "emitida"):
+        return
     if p.status.value == "emitida":
         if p.teste:
+            if p.origem != "whatsapp":
+                return  # teste feito pela equipe: o cliente não pediu nada e não deve receber mensagem
             canal().enviar_texto(tel, f"TESTE, sem valor fiscal: o pedido nº {p.id} passou por todo o fluxo. "
                                       "Nenhuma nota de verdade foi emitida.")
             if p.xml_nfse:
                 canal().enviar_documento(tel, f"TESTE-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
             return
-        chave = f" Chave: {p.chave_acesso}" if p.chave_acesso else ""
-        pdf = "" if p.xml_nfse else " A equipe já envia o PDF por aqui."
-        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida.{chave}{pdf}")
+        chave = f"\nChave: {p.chave_acesso}\nPara consultar e baixar: {CONSULTA}{p.chave_acesso}" if p.chave_acesso else ""
+        pdf = arquivos.ler_pdf(p.id) if p.tem_pdf else None
+        falta = "" if pdf or p.xml_nfse else "\nA equipe já envia o PDF por aqui."
+        canal().enviar_texto(tel, f"Sua nota fiscal foi emitida (pedido nº {p.id}).\n{p.prestador.razao_social} para "
+                                  f"{p.tomador_nome}.{chave}{falta}")
+        if pdf:
+            canal().enviar_documento(tel, f"NFS-e-{p.id}.pdf", pdf, "application/pdf")
         if p.xml_nfse:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
-        # TODO: enviar também o PDF do DANFSe quando a geração estiver pronta
-    elif p.status.value in ("devolvida", "erro"):
+    elif p.status.value == "devolvida":
         canal().enviar_texto(tel, f"Não foi possível emitir a nota do pedido nº {p.id}: {p.motivo}. "
                                   "A equipe vai entrar em contato.")

@@ -1,21 +1,24 @@
 name: instalador do Windows
 on:
   push:
-    paths: [robo.py, ensaio.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, .github/workflows/windows.yml]
+    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, .github/workflows/windows.yml]
   workflow_dispatch:
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   instalar:
     runs-on: windows-latest
-    timeout-minutes: 60  # o túnel é real, e o endereço dele às vezes demora minutos para valer
+    strategy:
+      fail-fast: false
+      matrix: { parte: [painel, tunel] }  # o túnel é real, e o endereço dele às vezes demora minutos para valer
+    timeout-minutes: ${{ matrix.parte == 'painel' && 20 || 75 }}
     env: { PYTHONUTF8: "1" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
-      - run: pip install httpx==0.28.1 pywinpty
-      - run: python tests/instalacao_windows.py ${{ github.sha }}
+      - run: pip install httpx==0.28.1 pytest -r requirements.txt
+      - run: python tests/instalacao_windows.py ${{ github.sha }} ${{ matrix.parte }}
       - name: Consulta de CNPJ na internet (só informa)
         continue-on-error: true
         run: python -c "import httpx; r=httpx.get('https://brasilapi.com.br/api/cnpj/v1/00000000000191'); print(r.status_code, r.text[:300])"

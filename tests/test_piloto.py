@@ -151,9 +151,9 @@ def test_nome_do_tomador_sem_o_cpf_junto():
     e = [Prestador(cnpj="1", razao_social="X", municipio_ibge="3550308")]
     conversa.SESSOES.clear()
     conversa.responder("t", "emitir nota", e)
-    conversa.responder("t", "40852866000145", e)
-    assert "razão social" in conversa.responder("t", "083.410.346-03", e)[0]
-    conversa.responder("t", "José da Silva083.410.346-03", e)
+    conversa.responder("t", "11222333000181", e)
+    assert "razão social" in conversa.responder("t", "529.982.247-25", e)[0]
+    conversa.responder("t", "José da Silva529.982.247-25", e)
     assert conversa.SESSOES.pop("t").dados["tomador_nome"] == "José da Silva"
 
 

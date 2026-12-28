@@ -5,7 +5,12 @@ O telefone de WhatsApp identifica o cliente: só números cadastrados podem pedi
 import json
 import logging
 import os
+import re
+import threading
 from decimal import Decimal
+from pathlib import Path
+
+from comum import cnpj_valido, fmt_telefone, gravar_privado, telefone
 
 from .modelos import Prestador, Servico
 
@@ -85,11 +90,91 @@ def variantes_telefone(tel: str) -> list[str]:
 
 
 def empresas_do_telefone(tel: str) -> list[Prestador]:
-    _recarregar_se_mudou()
-    for t in variantes_telefone(tel):
-        if t in EMPRESAS_POR_TELEFONE:
-            return EMPRESAS_POR_TELEFONE[t]
+    with TRAVA:
+        _recarregar_se_mudou()
+        for t in variantes_telefone(tel):
+            if t in EMPRESAS_POR_TELEFONE:
+                return EMPRESAS_POR_TELEFONE[t]
     return []
+
+
+TRAVA = threading.RLock()
+
+
+def listar_clientes() -> list[dict]:
+    with TRAVA:
+        _recarregar_se_mudou()
+        lista = [{"telefone": t, **p.model_dump(mode="json")} for t, ps in EMPRESAS_POR_TELEFONE.items() for p in ps]
+    return sorted(lista, key=lambda c: c["razao_social"].lower())
+
+
+def _gravar(lista: list[dict]) -> None:
+    global _lido_em
+    if caminho := os.getenv("CLIENTES_ARQUIVO"):
+        gravar_privado(Path(caminho), json.dumps(lista, ensure_ascii=False, indent=1))
+        carregar_arquivo(caminho)
+        _lido_em = os.path.getmtime(caminho)
+        return
+    EMPRESAS_POR_TELEFONE.clear()
+    for c in lista:
+        EMPRESAS_POR_TELEFONE.setdefault(c["telefone"], []).append(
+            Prestador(**{k: v for k, v in c.items() if k != "telefone"}))
+
+
+def _mesmo(c: dict, tel: str, cnpj: str) -> bool:
+    return c["telefone"] == tel and _so_digitos(c["cnpj"]) == _so_digitos(cnpj)
+
+
+def salvar_cliente(dados: dict, antes: dict | None = None) -> dict:
+    """Inclui um cliente, ou troca o cadastro `antes` ({"telefone", "cnpj"}). ValueError explica o que corrigir."""
+    tel, cnpj = telefone(dados.get("telefone") or ""), cnpj_valido(dados.get("cnpj") or "")
+    if not cnpj:
+        raise ValueError("CNPJ inválido. Confira os 14 números.")
+    if not tel:
+        raise ValueError("WhatsApp inválido. Digite com DDD, por exemplo 11 98888-7777.")
+    if set(variantes_telefone(tel)) & set(variantes_telefone(os.getenv("AVISO_EQUIPE", ""))):
+        raise ValueError("Esse é o celular que recebe os avisos da equipe. Use o do cliente.")
+    if not re.fullmatch(r"\d{7}", dados.get("municipio_ibge") or ""):
+        raise ValueError("O código IBGE do município tem 7 números. São Paulo é 3550308.")
+    novo = Prestador(**{**dados, "cnpj": cnpj, "razao_social": (dados.get("razao_social") or "").strip()})
+    if len(novo.razao_social) < 2:
+        raise ValueError("Preencha a razão social.")
+    with TRAVA:
+        lista = listar_clientes()
+        if antes:
+            lista = [c for c in lista if not _mesmo(c, antes["telefone"], antes["cnpj"])]
+        for c in lista:
+            if set(variantes_telefone(c["telefone"])) & set(variantes_telefone(tel)):
+                raise ValueError(f"O WhatsApp {fmt_telefone(tel)} já está em {c['razao_social']}. "
+                                 "Por enquanto, cada celular pede por uma empresa.")
+        cliente = {"telefone": tel, **novo.model_dump(mode="json")}
+        _gravar([*lista, cliente])
+    return cliente
+
+
+def remover_cliente(tel: str, cnpj: str) -> None:
+    with TRAVA:
+        _gravar([c for c in listar_clientes() if not _mesmo(c, tel, cnpj)])
+
+
+def salvar_servicos(lista: list[dict]) -> None:
+    novos = {}
+    for s in lista:
+        cod, nome = _so_digitos(s.get("codigo") or ""), (s.get("descricao") or "").strip()
+        if len(cod) != 6:
+            raise ValueError(f"O código de {nome or 'um serviço'} precisa ter 6 números.")
+        if cod in novos:
+            raise ValueError(f"O código {cod} está repetido.")
+        if len(nome) < 2:
+            raise ValueError(f"Dê um nome para o serviço {cod}.")
+        novos[cod] = {"codigo": cod, "descricao": nome, "aliquota_iss": str(s.get("aliquota_iss") or "0")}
+    if not novos:
+        raise ValueError("Deixe pelo menos um serviço.")
+    if caminho := os.getenv("SERVICOS_ARQUIVO"):
+        gravar_privado(Path(caminho), json.dumps(list(novos.values()), ensure_ascii=False, indent=1))
+    SERVICOS.clear()
+    SERVICOS.update({c: Servico(codigo_trib_nacional=c, descricao=s["descricao"],
+                                aliquota_iss=Decimal(s["aliquota_iss"])) for c, s in novos.items()})
 
 
 if os.getenv("CLIENTES_ARQUIVO"):

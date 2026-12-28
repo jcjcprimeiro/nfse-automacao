@@ -66,29 +66,25 @@
         $shell = New-Object -ComObject WScript.Shell
         function Atalho($arquivo, $alvo, $argumentos) {
             $a = $shell.CreateShortcut($arquivo)
-            $a.TargetPath = $alvo; $a.Arguments = $argumentos; $a.WorkingDirectory = $pasta; $a.Save()
+            $a.TargetPath = $alvo; $a.Arguments = $argumentos; $a.WorkingDirectory = $pasta
+            $a.IconLocation = "$pasta\windows\notas.ico"; $a.Save()
         }
-        $mesa = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Robo de notas'
+        $areaDeTrabalho = [Environment]::GetFolderPath('Desktop')
+        Atalho (Join-Path $areaDeTrabalho 'Notas Fiscais.lnk') "$pasta\python\pythonw.exe" 'robo.py abrir'
+        $mesa = Join-Path $areaDeTrabalho 'Robo de notas'  # o que só se usa de vez em quando
         New-Item -ItemType Directory -Force $mesa | Out-Null
-        Atalho "$mesa\1 Abrir o painel.lnk" "$env:WINDIR\explorer.exe" 'http://localhost:8000/'
-        Atalho "$mesa\2 Clientes.lnk" "$pasta\windows\robo.cmd" 'cliente'
-        Atalho "$mesa\3 Ver se esta funcionando.lnk" "$pasta\windows\robo.cmd" 'situacao'
-        Atalho "$mesa\4 Ligar o robo.lnk" "$pasta\windows\ligar.cmd" ''
-        Atalho "$mesa\5 Desligar o robo.lnk" "$pasta\windows\robo.cmd" 'parar'
-        Atalho "$mesa\6 Mudar de computador.lnk" "$pasta\windows\robo.cmd" 'retirar'
+        Remove-Item "$mesa\*.lnk"
+        Atalho "$mesa\1 Ver se esta funcionando.lnk" "$pasta\windows\robo.cmd" 'situacao'
+        Atalho "$mesa\2 Desligar o robo.lnk" "$pasta\windows\robo.cmd" 'parar'
+        Atalho "$mesa\3 Mudar de computador.lnk" "$pasta\windows\robo.cmd" 'retirar'
         Atalho (Join-Path ([Environment]::GetFolderPath('Startup')) 'Robo de notas.lnk') "$pasta\python\pythonw.exe" 'robo.py vigiar'
 
         Write-Host "`nPrograma instalado."
-        # Start-Process entrega a janela direto ao Python; chamado de outro jeito, as perguntas não aparecem.
-        function NaJanela($comando) {
-            (Start-Process $python -ArgumentList 'robo.py', $comando -WorkingDirectory $pasta -NoNewWindow -Wait -PassThru).ExitCode
-        }
-        if (-not (Test-Path "$pasta\.env") -and (NaJanela 'configurar') -ne 0) {
-            throw 'A configuração não terminou. Rode a instalação de novo.'
-        }
-        Start-Process "$pasta\python\pythonw.exe" -ArgumentList 'robo.py', 'vigiar' -WorkingDirectory $pasta
-        Write-Host 'Ligando o robô. Pode levar até 10 minutos. Não feche esta janela...'
-        if ((NaJanela 'esperar') -eq 0) { Start-Process 'http://localhost:8000/' }
+        Push-Location $pasta
+        try { & $python robo.py preparar } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { throw 'A configuração não foi criada. Rode a instalação de novo.' }
+        Write-Host 'Abrindo o painel. Daqui em diante, use o ícone Notas Fiscais, na Área de Trabalho.'
+        Start-Process "$pasta\python\pythonw.exe" -ArgumentList 'robo.py', 'abrir' -WorkingDirectory $pasta
     } finally {
         Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
     }

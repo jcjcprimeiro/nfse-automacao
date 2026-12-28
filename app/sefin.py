@@ -33,22 +33,32 @@ class ClienteSefin:
 
     def emitir(self, xml_assinado: bytes) -> dict:
         r = self.http.post("/nfse", json=empacotar(xml_assinado))
+        return self._ler(r)
+
+    @staticmethod
+    def _ler(r: httpx.Response) -> dict:
         corpo = r.json() if r.content else {}
         if r.status_code >= 400:
             raise ErroSefin(r.status_code, corpo)
         return {"chave": corpo.get("chaveAcesso"), "xml": desempacotar_nfse(corpo), "bruto": corpo}
 
     def consultar(self, chave: str) -> dict:
-        r = self.http.get(f"/nfse/{chave}")
-        r.raise_for_status()
-        return r.json()
+        return self._ler(self.http.get(f"/nfse/{chave}"))
 
-    def dps_existe(self, id_dps: str) -> bool:
-        """Use antes de reenviar, para não duplicar a nota."""
-        return self.http.head(f"/dps/{id_dps}").status_code == 200
+    def chave_da_dps(self, id_dps: str) -> str | None:
+        """Se esta DPS já virou nota, devolve a chave. Use antes de enviar, para não duplicar."""
+        r = self.http.get(f"/dps/{id_dps}")
+        if r.status_code == 404:
+            return None
+        return self._ler(r)["chave"]
 
 
 class ErroSefin(Exception):
     def __init__(self, status: int, corpo: dict):
         self.status, self.corpo = status, corpo
-        super().__init__(f"Sefin recusou ({status}): {json.dumps(corpo, ensure_ascii=False)[:500]}")
+        erros = corpo.get("erros") or corpo.get("erro") or []
+        erros = erros if isinstance(erros, list) else [erros]
+        textos = [" ".join(str(e.get(k) or e.get(k.lower()) or "") for k in ("Codigo", "Descricao", "Complemento")).strip()
+                  for e in erros if isinstance(e, dict)]
+        texto = "; ".join(t for t in textos if t) or json.dumps(corpo, ensure_ascii=False)
+        super().__init__(f"A NFS-e Nacional recusou ({status}): {texto[:500]}")

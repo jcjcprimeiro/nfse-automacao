@@ -29,7 +29,7 @@ def test_cadastra_e_depois_atualiza_webhook(tmp_path, monkeypatch):
         return httpx.Response(201 if r.method == "POST" else 200, json={"id": "W1"})
     http = httpx.Client(transport=httpx.MockTransport(z))
     assert ensaio.cadastrar_webhook(CFG, "https://x/y", http) is None
-    assert env.read_text() == "A=1\nZAPI_WEBHOOK_ID=W1\n"
+    assert env.read_text() == "A=1\nZAPI_WEBHOOK_ID='W1'\n"
     assert ensaio.cadastrar_webhook({**CFG, "ZAPI_WEBHOOK_ID": "W1"}, "https://x/z", http) is None
     assert [(r.method, str(r.url)) for r in vistos] == [
         ("POST", "https://api.omni.z-api.io/v1/channels/INST/webhooks"),

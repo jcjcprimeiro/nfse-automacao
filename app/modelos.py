@@ -16,7 +16,8 @@ class Prestador(BaseModel):
     cnpj: str
     razao_social: str
     municipio_ibge: str  # código IBGE de 7 dígitos
-    regime: str = "simples_nacional"  # simples_nacional | presumido | real
+    regime: str = "simples_nacional"  # mei | simples_nacional | presumido | real
+    aliquota_simples: Decimal | None = None  # alíquota efetiva do Simples, em %: a NFS-e Nacional exige de ME/EPP
     inscricao_municipal: str | None = None
 
 
@@ -32,7 +33,7 @@ class Pedido(BaseModel):
     tomador_documento: str
     tomador_nome: str
     tomador_email: str | None = None
-    origem: str = "web"  # web | whatsapp
+    origem: str = "web"  # web | whatsapp | painel
     telefone_whatsapp: str | None = None  # para devolver a nota pela conversa
     servico: Servico
     valor: Decimal = Field(gt=0)
@@ -46,4 +47,6 @@ class Pedido(BaseModel):
     xml_nfse: str | None = None
     motivo: str | None = None
     teste: bool = False  # emitida em simulação ou produção restrita: sem valor fiscal
+    ambiente: str | None = None  # onde foi emitida pelo sistema: simulado | producao_restrita | producao
+    tem_pdf: bool = False
     aviso_falhou: bool = False  # a nota saiu, mas a mensagem ao cliente não foi entregue

@@ -57,7 +57,11 @@ def montar_dps(p: Pedido, tp_amb: str, agora: datetime | None = None) -> etree._
     if p.prestador.inscricao_municipal:
         _sub(prest, "IM", p.prestador.inscricao_municipal)
     reg = _sub(prest, "regTrib")
-    _sub(reg, "opSimpNac", "3" if p.prestador.regime == "simples_nacional" else "1")
+    me_epp = p.prestador.regime == "simples_nacional"
+    simples = me_epp or p.prestador.regime == "mei"
+    _sub(reg, "opSimpNac", "3" if me_epp else "2" if simples else "1")
+    if me_epp:
+        _sub(reg, "regApTribSN", "1")  # tributos federais e ISS apurados pelo Simples
     _sub(reg, "regEspTrib", "0")
 
     toma = _sub(inf, "toma")
@@ -81,10 +85,15 @@ def montar_dps(p: Pedido, tp_amb: str, agora: datetime | None = None) -> etree._
     tmun = _sub(trib, "tribMun")
     _sub(tmun, "tribISSQN", "1")  # 1 = operação tributável
     _sub(tmun, "tpRetISSQN", "1")  # 1 = não retido
-    if p.prestador.regime != "simples_nacional":
+    if not simples and p.servico.aliquota_iss:
         _sub(tmun, "pAliq", _dec(p.servico.aliquota_iss))
     tot = _sub(trib, "totTrib")
-    _sub(tot, "indTotTrib", "0")
+    if me_epp:  # a Sefin recusa ME/EPP com indTotTrib (E0712): vai a alíquota efetiva do Simples
+        _sub(tot, "pTotTribSN", _dec(p.prestador.aliquota_simples or 0))
+    else:
+        _sub(tot, "indTotTrib", "0")
+    if simples:
+        return raiz  # em 2026 o grupo IBS/CBS é opcional para o Simples. TODO: obrigatório em 2027 (NT 009)
 
     # Reforma Tributária (IBS/CBS). Em 2026 o destaque é informativo; a Sefin calcula
     # os valores a partir do CST e da classificação tributária. Confira os códigos na

@@ -18,19 +18,13 @@ from pathlib import Path
 
 import httpx
 
+from comum import gravar_env, gravar_privado, telefone
+
 RAIZ = Path(__file__).resolve().parent
 ENV = RAIZ / ".env"
 CLIENTES = RAIZ / "clientes.json"
 PORTA = 8000
 RE_TUNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-
-
-def telefone(txt: str) -> str | None:
-    """Aceita 11 98888-7777 ou +55 11 98888-7777 e devolve só dígitos, com o 55."""
-    t = re.sub(r"\D", "", txt)
-    if len(t) in (10, 11):
-        t = "55" + t
-    return t if t.startswith("55") and len(t) in (12, 13) else None
 
 
 def montar_env(canal: str, token: str, secreta: str) -> str:
@@ -41,12 +35,6 @@ def montar_env(canal: str, token: str, secreta: str) -> str:
         "WHATSAPP_CANAL=zapi", "WHATSAPP_MODO=conversa",
         f"ZAPI_INSTANCIA={canal}", f"ZAPI_TOKEN={token}", f"ZAPI_SECRET_KEY={secreta}",
         f"ZAPI_WEBHOOK_TOKEN={secrets.token_urlsafe(24)}", "CLIENTES_ARQUIVO=clientes.json", ""])
-
-
-def gravar_privado(arq: Path, texto: str) -> None:
-    arq.touch(mode=0o600, exist_ok=True)
-    arq.chmod(0o600)
-    arq.write_text(texto, encoding="utf-8")
 
 
 def perguntar(rotulo: str, validar) -> str:
@@ -131,8 +119,7 @@ def cadastrar_webhook(cfg: dict, url: str, http: httpx.Client | None = None) -> 
         if r.status_code >= 300:
             return f"a Z-API respondeu {r.status_code}: {r.text[:200]}"
         if novo := r.json().get("id"):
-            linhas = [x for x in ENV.read_text(encoding="utf-8").splitlines() if not x.startswith("ZAPI_WEBHOOK_ID=")]
-            gravar_privado(ENV, "\n".join([*linhas, f"ZAPI_WEBHOOK_ID={novo}", ""]))
+            gravar_env(ENV, ZAPI_WEBHOOK_ID=str(novo))
         return None
     except (httpx.HTTPError, ValueError) as e:
         return f"não consegui falar com a Z-API ({type(e).__name__})"

@@ -1,26 +1,29 @@
 """Instala o robô num Windows limpo, do jeito que o escritório vai instalar, e confere se ele funciona.
 
-    python tests/instalacao_windows.py <versao>      (só em máquina de teste: instala e derruba programas)
+    python tests/instalacao_windows.py <versao> painel    instala e configura tudo pelo painel (minutos)
+    python tests/instalacao_windows.py <versao> tunel     e ainda recebe pedidos pela internet (até 1 hora)
 
-Usa o instalador publicado no GitHub, um terminal de verdade para as perguntas, o túnel real da
-Cloudflare e uma Z-API de mentira (tests/zapi_falsa.py). Precisa de httpx e pywinpty.
+Só em máquina de teste: instala e derruba programas. Usa o instalador publicado no GitHub, o túnel real
+da Cloudflare e uma Z-API de mentira (tests/zapi_falsa.py). Precisa de httpx e cryptography.
 """
+import base64
 import os
-import re
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
 import httpx
-import winpty
 
-VERSAO = sys.argv[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tests.test_certificados import _pfx  # noqa: E402
+
+VERSAO, PARTE = sys.argv[1:3]
 FALSA = "http://127.0.0.1:8790"
 PASTA = Path(os.environ["LOCALAPPDATA"]) / "RoboNotas"
 PYTHON = PASTA / "python" / "python.exe"
-MESA = Path(os.environ["USERPROFILE"]) / "Desktop" / "Robo de notas"
+DESKTOP = Path(os.environ["USERPROFILE"]) / "Desktop"
+MESA = DESKTOP / "Robo de notas"
 INICIAR = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup/Robo de notas.lnk"
 AMBIENTE = {**os.environ, "ROBO_VERSAO": VERSAO, "ZAPI_URL_API": FALSA, "ZAPI_URL_ENVIO": FALSA,
             "CNPJ_URL_API": FALSA}
@@ -28,50 +31,28 @@ AMBIENTE = {**os.environ, "ROBO_VERSAO": VERSAO, "ZAPI_URL_API": FALSA, "ZAPI_UR
 AMBIENTE = {k: v for k, v in AMBIENTE.items() if k.upper() != "PSMODULEPATH"}
 COMANDO = f"irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/{VERSAO}/windows/instalar.ps1 | iex"
 CLIENTE = "5511988887777"
-
-# Pergunta que aparece na tela e o que se responde
-RESPOSTAS = [
-    ("ID do canal:", "CANAL123"), ("Token do canal:", "TOKEN1234"), ("Secret Key:", "pk_errada_123"),
-    ("colar de novo (s/n):", "n"),
-    ("ID do canal:", "CANAL123"), ("Token do canal:", "TOKEN1234"), ("Secret Key:", "sk_teste_123"),
-    ("separados por vírgula):", "Ana, José"), ("chegar um pedido? (s/n):", "s"),
-    ("leu o QR code):", "11 97777-6666"),
-    ("Enter para terminar):", "170101"), ("o cliente entende:", "Consultoria contábil"),
-    ("Enter para terminar):", ""),
-    ("CNPJ da empresa:", "11.222.333/0001-81"), ("Está certo? (s/n):", "s"),
-    ("com DDD:", "11 98888-7777"), ("mais um cliente? (s/n):", "n"),
-]
+CNPJ = "11222333000181"
+SENHA, SENHA_A1 = "Senha do painel #1", "Senha do A1 #2"
 
 
 def passo(texto: str) -> None:
     print(f"\n=== {texto}", flush=True)
 
 
-def instalar(respostas: list[tuple[str, str]]) -> str:
-    """Roda o comando da instalação num terminal e responde às perguntas conforme elas aparecem."""
-    term = winpty.PtyProcess.spawn(["powershell", "-NoProfile", "-Command", COMANDO], env=AMBIENTE,
-                                   dimensions=(50, 200))
-    tela = [""]
+def instalar() -> None:
+    """Sem ninguém para responder: qualquer pergunta trava, e o teste falha."""
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", COMANDO], env=AMBIENTE, stdin=subprocess.DEVNULL,
+                       timeout=1200, check=False)
+    assert r.returncode == 0, "a instalação falhou"
+    assert ate(lambda: ligado() is not None, 90), "o painel não abriu"
 
-    def ler() -> None:
-        while True:
-            try:
-                parte = term.read(4096)
-            except EOFError:
-                return
-            tela[0] += re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07", "", parte)
-            sys.stdout.write(parte)
-            sys.stdout.flush()
-    threading.Thread(target=ler, daemon=True).start()
-    visto = 0
-    for pergunta, resposta in respostas:
-        ate(lambda: pergunta in tela[0][visto:] or not term.isalive(), 600)
-        assert pergunta in tela[0][visto:], f"a pergunta não apareceu: {pergunta}"
-        visto = tela[0].index(pergunta, visto) + len(pergunta)
-        term.write(resposta + "\r\n")
-    assert ate(lambda: not term.isalive(), 1200), "a instalação não terminou"
-    time.sleep(2)
-    return tela[0]
+
+def ligado() -> dict | None:
+    try:
+        r = httpx.get("http://127.0.0.1:8000/status", auth=("equipe", SENHA), timeout=10)
+        return r.json() if r.status_code == 200 else None
+    except httpx.HTTPError:
+        return None
 
 
 def ate(cond, segundos: float) -> bool:
@@ -126,6 +107,19 @@ def processos(nome: str) -> list[int]:
             if x.strip() and (nome != "pythonw.exe" or x.rstrip().endswith("rodar"))]
 
 
+def janelas_do_painel() -> bool:
+    r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ForEach-Object { $_.CommandLine }"],
+                       capture_output=True, text=True)
+    return "--app=http://localhost:8000/" in r.stdout
+
+
+def pedir(painel: httpx.Client, rota: str, **dados) -> dict:
+    r = painel.post(rota, json=dados)
+    assert r.status_code == 200, f"{rota}: {r.status_code} {r.text}"
+    return r.json()
+
+
 def matar(pid: int) -> None:
     subprocess.run(["taskkill", "/F", "/PID", str(pid)], check=True)
 
@@ -133,29 +127,75 @@ def matar(pid: int) -> None:
 def main() -> None:
     subprocess.Popen([sys.executable, str(Path(__file__).with_name("zapi_falsa.py")), "8790"])
 
-    passo("Instala respondendo às perguntas, errando a chave uma vez")
-    tela = instalar(RESPOSTAS)
-    assert "não aceitou a Secret Key" in tela and "PADARIA DE TESTE" in tela
-    assert "TUDO LIGADO" in tela, "o robô não ligou"
-    senha = re.search(r"Senha:\s+([0-9a-f-]{19})", tela).group(1)
-    assert len(list(MESA.glob("*.lnk"))) == 6 and INICIAR.exists()
+    passo("Instala sem perguntar nada e abre o painel")
+    instalar()
+    assert (DESKTOP / "Notas Fiscais.lnk").exists() and len(list(MESA.glob("*.lnk"))) == 3 and INICIAR.exists()
+    assert ate(lambda: janelas_do_painel(), 30), "a janela do painel não abriu"
+    painel = httpx.Client(base_url="http://127.0.0.1:8000", auth=("equipe", SENHA), timeout=60)
+    assert "Configurações" in painel.get("/status").json()["robo"]["texto"]
 
-    passo("Painel pede senha e mostra a equipe")
-    url = "http://127.0.0.1:8000"
-    assert httpx.get(f"{url}/status").status_code == 401
-    painel = httpx.Client(base_url=url, auth=("equipe", senha))
+    passo("Configura tudo pelo painel")
+    pedir(painel, "/configuracao/senha", nova=SENHA)
+    assert httpx.get("http://127.0.0.1:8000/status").status_code == 401
+    chaves = {"canal": "CANAL123", "token": "TOKEN1234"}
+    r = painel.post("/configuracao/whatsapp", json=chaves | {"secreta": "pk_errada_123"})
+    assert r.status_code == 422 and "Secret Key" in r.text, r.text
+    pedir(painel, "/configuracao/whatsapp", **chaves, secreta="sk_teste_123")
+    pedir(painel, "/configuracao/equipe", nomes=["Ana", "José"], aviso="11 97777-6666")
     st = painel.get("/status").json()
-    assert st["equipe"] == ["Ana", "José"] and st["manual"] and st["robo"]["ok"], st
+    assert st["equipe"] == ["Ana", "José"] and st["manual"], st
+
+    passo("Cadastra o cliente com o certificado A1")
+    empresa = painel.get(f"/cnpj/{CNPJ}").json()
+    pedir(painel, "/clientes", telefone="11 98888-7777", cnpj=CNPJ, razao_social=empresa["razao_social"],
+          municipio_ibge=empresa["municipio_ibge"], aliquota_simples="6,00")
+    a1 = Path(os.environ["TEMP"])
+    _pfx(a1, "a1", CNPJ, senha=SENHA_A1)
+    pedir(painel, "/certificados", arquivo_b64=base64.b64encode((a1 / "a1.pfx").read_bytes()).decode(),
+          senha=SENHA_A1, cnpj=CNPJ)
+    assert painel.get("/clientes").json()[0]["certificado"]["situacao"] == "ok"
+    guardado = (PASTA / "dados" / "certificados" / f"{CNPJ}.senha").read_text(encoding="utf-8")
+    assert guardado.startswith("DPAPI:") and SENHA_A1 not in guardado, "a senha do A1 ficou aberta no disco"
+
+    passo("Emite pelo painel e o cliente recebe no WhatsApp")
+    p = pedir(painel, "/notas", telefone=CLIENTE, cnpj=CNPJ, tomador_documento="529.982.247-25",
+              tomador_nome="Maria da Silva", servico="170101", descricao="Consultoria", valor="1500.00",
+              competencia="2026-12-28")
+    pdf = base64.b64encode(b"%PDF-1.4 teste").decode()
+    p = pedir(painel, f"/pedidos/{p['id']}/registrar", funcionario="Ana", chave="3" * 50, pdf_b64=pdf)
+    assert p["status"] == "emitida" and not p["aviso_falhou"], p
+    texto, documento = estado()["mensagens"]
+    assert "3" * 50 in texto["message"] and texto["phone"] == CLIENTE and "document" in str(documento), documento
+
+    passo("Desliga, e o ícone da Área de Trabalho liga e abre de novo")
+    assert robo("parar").returncode == 0
+    assert ligado() is None
+    os.startfile(DESKTOP / "Notas Fiscais.lnk")
+    assert ate(lambda: ligado() is not None, 90), "o ícone não ligou o robô"
+
+    passo("Instalar de novo só atualiza")
+    antes = {n: (PASTA / n).read_text(encoding="utf-8") for n in ("clientes.json", "servicos.json")}
+    instalar()
+    assert {n: (PASTA / n).read_text(encoding="utf-8") for n in antes} == antes
+    assert ligado()["equipe"] == ["Ana", "José"] and len(painel.get("/pedidos").json()) == 1
+    assert painel.get("/clientes").json()[0]["certificado"]["situacao"] == "ok"
+    if PARTE == "painel":
+        registro = (PASTA / "dados" / "robo.log").read_text(encoding="utf-8")
+        assert not any(x in registro for x in (SENHA, SENHA_A1, "sk_teste_123", "TOKEN1234"))
+        return passo("Tudo certo")
+
+    passo("O robô fica pronto para receber pela internet")
+    assert robo("esperar").returncode == 0
 
     passo("Cliente pede uma nota pelo endereço público")
-    conversa("quero emitir nota")
+    assert "em nome de PADARIA DE TESTE LTDA" in conversa("quero emitir nota")[0]["message"]
     for texto in ("529.982.247-25", "Maria da Silva", "1", "1.500,00", "Consultoria de dezembro"):
         conversa(texto)
     novas = conversa("Confirmar")
     assert any("Novo pedido de nota" in m["message"] and m["phone"] == "5511977776666" for m in novas), novas
 
     passo("Equipe registra a nota no painel e o cliente é avisado")
-    pedido, = painel.get("/pedidos").json()
+    pedido = max(painel.get("/pedidos").json(), key=lambda p: p["id"])
     assert pedido["tomador_nome"] == "Maria da Silva" and pedido["prestador"]["razao_social"] == "PADARIA DE TESTE LTDA"
     r = painel.post(f"/pedidos/{pedido['id']}/registrar", json={"funcionario": "José", "chave": "3" * 50})
     assert r.status_code == 200 and r.json()["status"] == "emitida", r.text
@@ -192,12 +232,6 @@ def main() -> None:
     passo("Cópia do dia")
     assert list((PASTA / "dados" / "copias").glob("pedidos-*.db"))
 
-    passo("Instalar de novo só atualiza, sem perguntar nada")
-    antes = (PASTA / ".env").read_text(encoding="utf-8")
-    assert "TUDO LIGADO" in instalar([])
-    assert (PASTA / ".env").read_text(encoding="utf-8") == antes
-    assert painel.get("/status").json()["robo"]["ok"]
-
     passo("Desliga pelo atalho e liga como o Windows liga ao entrar")
     assert robo("parar").returncode == 0
     assert ate(lambda: not processos("pythonw.exe") and not processos("cloudflared.exe"), 30)
@@ -206,7 +240,7 @@ def main() -> None:
     assert robo("esperar").returncode == 0
     subprocess.run([str(PASTA / "windows" / "robo.cmd"), "situacao"], stdin=subprocess.DEVNULL, check=False)
     registro = (PASTA / "dados" / "robo.log").read_text(encoding="utf-8")
-    assert "sk_teste_123" not in registro and senha not in registro
+    assert "sk_teste_123" not in registro and SENHA not in registro
 
     passo("Sai deste computador: não liga mais com o Windows e a Z-API para de mandar mensagens")
     r = subprocess.run([str(PYTHON), "robo.py", "retirar"], cwd=PASTA, input="s\n", capture_output=True,

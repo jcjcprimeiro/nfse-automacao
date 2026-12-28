@@ -5,7 +5,9 @@ from datetime import date
 
 import httpx
 import pytest
+from dotenv import dotenv_values
 
+import comum
 import ensaio
 import robo
 
@@ -15,24 +17,24 @@ def http(resposta):
 
 
 def test_cnpj_valido():
-    assert robo.cnpj_valido("11.222.333/0001-81") == "11222333000181"
-    assert robo.cnpj_valido("11.222.333/0001-82") is None
-    assert robo.cnpj_valido("00.000.000/0000-00") is None
+    assert comum.cnpj_valido("11.222.333/0001-81") == "11222333000181"
+    assert comum.cnpj_valido("11.222.333/0001-82") is None
+    assert comum.cnpj_valido("00.000.000/0000-00") is None
 
 
 def test_consulta_cnpj():
     d = {"razao_social": "PADARIA LTDA", "codigo_municipio_ibge": 3550308, "municipio": "SAO PAULO", "uf": "SP",
          "opcao_pelo_simples": True, "opcao_pelo_mei": None}
-    assert robo.consultar_cnpj("1", http(httpx.Response(200, json=d))) == {
-        "razao_social": "PADARIA LTDA", "municipio_ibge": "3550308", "cidade": "SAO PAULO/SP", "simples": True}
-    assert robo.consultar_cnpj("1", http(httpx.Response(404, json={}))) is None
+    assert comum.consultar_cnpj("1", http(httpx.Response(200, json=d))) == {
+        "razao_social": "PADARIA LTDA", "municipio_ibge": "3550308", "cidade": "SAO PAULO/SP", "simples": True, "mei": False}
+    assert comum.consultar_cnpj("1", http(httpx.Response(404, json={}))) is None
 
 
 def test_confere_chaves():
     cfg = {"ZAPI_INSTANCIA": "C", "ZAPI_SECRET_KEY": "S"}
-    assert robo.conferir_chaves(cfg, http(httpx.Response(200, json=[]))) is None
-    assert "sk_" in robo.conferir_chaves(cfg, http(httpx.Response(401, json={})))
-    assert "ID do canal" in robo.conferir_chaves(cfg, http(httpx.Response(404, json={})))
+    assert comum.conferir_chaves(cfg, http(httpx.Response(200, json=[]))) is None
+    assert "sk_" in comum.conferir_chaves(cfg, http(httpx.Response(401, json={})))
+    assert "ID do canal" in comum.conferir_chaves(cfg, http(httpx.Response(404, json={})))
 
 
 def test_celular_fora_da_conexao():
@@ -51,37 +53,22 @@ def pasta(tmp_path, monkeypatch):
     return tmp_path
 
 
-def responder(monkeypatch, *respostas):
-    fila = iter(respostas)
-    monkeypatch.setattr("builtins.input", lambda _="": next(fila))
-
-
-def test_configura_do_zero(pasta, monkeypatch):
-    monkeypatch.setattr(robo, "conferir_chaves", lambda cfg: None)
-    monkeypatch.setattr(robo, "consultar_cnpj", lambda c: {
-        "razao_social": "PADARIA LTDA", "municipio_ibge": "3550308", "cidade": "SAO PAULO/SP", "simples": True})
-    responder(monkeypatch, "CANAL123", "TOKEN1234", "sk_12345678", "Ana, Bruno", "s", "11 97777-6666",
-              "", "17.01.01", "Consultoria", "",
-              "11.222.333/0001-81", "s", "11 97777-6666", "11 98888-7777", "n")
-    assert robo.configurar() == 0
-    env = (pasta / ".env").read_text(encoding="utf-8")
-    assert "EMISSAO_MODO=manual" in env and "PERMITIR_PRODUCAO=nao" in env
-    assert "PAINEL_EQUIPE=Ana, Bruno" in env and "AVISO_EQUIPE=5511977776666" in env
-    senha = next(x for x in env.splitlines() if x.startswith("PAINEL_SENHA=")).split("=")[1]
-    assert len(senha) == 19
+def test_prepara_sem_perguntar_nada(pasta):
+    assert robo.preparar() == 0
+    cfg = dotenv_values(pasta / ".env")
+    assert cfg["PAINEL_MODO"] == "escritorio" and cfg["EMISSAO_MODO"] == "manual"
+    assert cfg["PERMITIR_PRODUCAO"] == "nao" and "PAINEL_SENHA" not in cfg
     assert json.loads((pasta / "servicos.json").read_text(encoding="utf-8"))[0]["codigo"] == "170101"
-    c, = json.loads((pasta / "clientes.json").read_text(encoding="utf-8"))
-    assert c["telefone"] == "5511988887777" and c["regime"] == "simples_nacional"
+    antes = (pasta / ".env").read_text(encoding="utf-8")
+    assert robo.preparar() == 0 and (pasta / ".env").read_text(encoding="utf-8") == antes
 
 
-def test_celular_nao_vale_para_duas_empresas(pasta, monkeypatch):
-    ensaio.gravar_clientes([{"telefone": "5511988887777", "cnpj": "1", "razao_social": "Outra",
-                             "municipio_ibge": "3550308", "regime": "simples_nacional"}])
-    monkeypatch.setattr(robo, "consultar_cnpj", lambda c: None)
-    responder(monkeypatch, "11222333000181", "Padaria Ltda", "3550308", "n", "p", "11988887777", "11966665555")
-    robo.incluir_cliente()
-    assert [c["telefone"] for c in robo.ler_clientes()] == ["5511988887777", "5511966665555"]
-    assert robo.ler_clientes()[1]["regime"] == "presumido"
+def test_sem_whatsapp_o_robo_espera_o_painel(pasta):
+    robo.preparar()
+    r = robo.Robo({})
+    r.tunel = TunelFalso()
+    r.volta()
+    assert "Configurações" in r.situacao()["texto"] and r.tunel.aberturas == 0
 
 
 def test_uma_copia_por_dia(pasta):
@@ -95,10 +82,14 @@ def test_uma_copia_por_dia(pasta):
     assert robo.copiar_pedidos(banco, date(2026, 12, 28)) is None
 
 
-def test_log_sem_chaves():
-    f = robo.SemChaves({"ZAPI_TOKEN": "segredo123", "PAINEL_EQUIPE": "Ana"})
+def test_log_sem_chaves(monkeypatch):
+    f = robo.SemChaves()
+    monkeypatch.setenv("ZAPI_TOKEN", "segredo123")  # chave que chegou pelo painel, com o robô já ligado
     r = logging.LogRecord("x", logging.INFO, "", 0, "url /token/segredo123/send Ana", None, None)
     assert "segredo123" not in f.format(r) and "Ana" in f.format(r)
+
+
+LIGADO = "ZAPI_INSTANCIA=C\nZAPI_TOKEN=T\nZAPI_SECRET_KEY=S\nZAPI_WEBHOOK_TOKEN=T\nPAINEL_SENHA=P\n"
 
 
 class TunelFalso:
@@ -118,7 +109,7 @@ class TunelFalso:
 
 
 def test_robo_recadastra_quando_o_tunel_cai(pasta, monkeypatch):
-    (pasta / ".env").write_text("ZAPI_INSTANCIA=C\nZAPI_SECRET_KEY=S\nZAPI_WEBHOOK_TOKEN=T\n", encoding="utf-8")
+    (pasta / ".env").write_text(LIGADO, encoding="utf-8")
     relogio = [1000.0]
     monkeypatch.setattr(robo.time, "monotonic", lambda: relogio[0])
     respostas, cadastros, no_ar = ["must resolve only", None, None], [], [True]
@@ -145,7 +136,7 @@ def test_robo_recadastra_quando_o_tunel_cai(pasta, monkeypatch):
 
 
 def test_rede_que_bloqueia_o_endereco_nao_derruba_o_robo(pasta, monkeypatch):
-    (pasta / ".env").write_text("ZAPI_INSTANCIA=C\nZAPI_SECRET_KEY=S\nZAPI_WEBHOOK_TOKEN=T\n", encoding="utf-8")
+    (pasta / ".env").write_text(LIGADO, encoding="utf-8")
     relogio = [1000.0]
     monkeypatch.setattr(robo.time, "monotonic", lambda: relogio[0])
     monkeypatch.setattr(ensaio, "cadastrar_webhook", lambda cfg, url: None)
@@ -157,14 +148,6 @@ def test_rede_que_bloqueia_o_endereco_nao_derruba_o_robo(pasta, monkeypatch):
         relogio[0] += 5
         r.volta()
     assert r.tunel.aberturas == 1 and r.situacao()["ok"]
-
-
-def test_remove_cliente(pasta, monkeypatch):
-    (pasta / ".env").write_text("AVISO_EQUIPE=\n", encoding="utf-8")
-    ensaio.gravar_clientes([{"telefone": "1", "razao_social": "Fica"}, {"telefone": "2", "razao_social": "Sai"}])
-    responder(monkeypatch, "r", "5", "2")
-    assert robo.cliente() == 0
-    assert [c["razao_social"] for c in robo.ler_clientes()] == ["Fica"]
 
 
 @pytest.mark.parametrize("codigo, saiu", [(204, True), (404, True), (503, False)])

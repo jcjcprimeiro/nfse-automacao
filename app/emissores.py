@@ -3,6 +3,8 @@ import os
 import random
 from abc import ABC, abstractmethod
 
+import httpx
+
 from .config import Config
 from .dps import id_dps, montar_dps, para_bytes
 from .modelos import Pedido
@@ -48,11 +50,18 @@ class EmissorNacional(Emissor):
         from .sefin import ClienteSefin
 
         chave_pem, cert_pem = self.cofre.carregar(p.prestador.cnpj)  # confere validade e CNPJ
-        cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
-        if cliente.dps_existe(id_dps(p)):
-            raise RuntimeError("DPS já enviada; consulte antes de reenviar.")
+        if p.prestador.regime == "simples_nacional" and not p.prestador.aliquota_simples:
+            raise RuntimeError("Falta a alíquota efetiva do Simples desta empresa. Preencha em Clientes.")
         dps = self._assinar(montar_dps(p, self.cfg.tp_amb), chave_pem, cert_pem)
-        return cliente.emitir(para_bytes(dps))
+        try:
+            cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
+            # Se uma tentativa anterior deste pedido passou sem a resposta chegar, busca a nota em vez de emitir outra.
+            if chave := cliente.chave_da_dps(id_dps(p)):
+                return {**cliente.consultar(chave), "chave": chave}
+            return cliente.emitir(para_bytes(dps))
+        except httpx.HTTPError as e:
+            raise RuntimeError(f"A NFS-e Nacional não respondeu ({type(e).__name__}). Clique em Tentar de novo: "
+                               "se a nota tiver saído, o sistema encontra em vez de emitir outra.")
 
 
 class EmissorProvedor(Emissor):
@@ -72,6 +81,11 @@ class EmissorProvedor(Emissor):
 def escolher(p: Pedido, cfg: Config) -> Emissor:
     if cfg.simulado:
         return EmissorSimulado(cfg)
+    if p.prestador.regime in ("simples_nacional", "mei"):  # em qualquer cidade (Resolução CGSN 191/2026)
+        return EmissorNacional(cfg)
+    if os.getenv("PAINEL_MODO") == "escritorio" or os.getenv("PAINEL_EQUIPE"):
+        raise RuntimeError("Esta empresa está fora do Simples, e a emissão automática ainda não atende esse caso. "
+                           "Emita no Emissor Nacional ou no site da prefeitura e clique em Emiti no portal.")
     if p.prestador.municipio_ibge in MUNICIPIOS_NACIONAL:
         return EmissorNacional(cfg)
     return EmissorProvedor(cfg)
