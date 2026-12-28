@@ -138,7 +138,7 @@ def main() -> None:
     assert "não aceitou a Secret Key" in tela and "PADARIA DE TESTE" in tela
     assert "TUDO LIGADO" in tela, "o robô não ligou"
     senha = re.search(r"Senha:\s+([0-9a-f-]{19})", tela).group(1)
-    assert len(list(MESA.glob("*.lnk"))) == 5 and INICIAR.exists()
+    assert len(list(MESA.glob("*.lnk"))) == 6 and INICIAR.exists()
 
     passo("Painel pede senha e mostra a equipe")
     url = "http://127.0.0.1:8000"
@@ -207,7 +207,15 @@ def main() -> None:
     subprocess.run([str(PASTA / "windows" / "robo.cmd"), "situacao"], stdin=subprocess.DEVNULL, check=False)
     registro = (PASTA / "dados" / "robo.log").read_text(encoding="utf-8")
     assert "sk_teste_123" not in registro and senha not in registro
-    assert robo("parar").returncode == 0
+
+    passo("Sai deste computador: não liga mais com o Windows e a Z-API para de mandar mensagens")
+    r = subprocess.run([str(PYTHON), "robo.py", "retirar"], cwd=PASTA, input="s\n", capture_output=True,
+                       encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"})
+    print(r.stdout, r.stderr, flush=True)
+    assert r.returncode == 0 and "Pronto" in r.stdout
+    assert not INICIAR.exists() and estado()["webhook"] is None
+    assert "ZAPI_WEBHOOK_ID" not in (PASTA / ".env").read_text(encoding="utf-8")
+    assert ate(lambda: not processos("pythonw.exe") and not processos("cloudflared.exe"), 30)
     passo("Tudo certo")
 
 

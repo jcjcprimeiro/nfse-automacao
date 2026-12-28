@@ -165,3 +165,11 @@ def test_remove_cliente(pasta, monkeypatch):
     responder(monkeypatch, "r", "5", "2")
     assert robo.cliente() == 0
     assert [c["razao_social"] for c in robo.ler_clientes()] == ["Fica"]
+
+
+@pytest.mark.parametrize("codigo, saiu", [(204, True), (404, True), (503, False)])
+def test_apaga_webhook_ao_mudar_de_computador(pasta, codigo, saiu):
+    (pasta / ".env").write_text("ZAPI_INSTANCIA=C\nZAPI_WEBHOOK_ID=w\n", encoding="utf-8")
+    cfg = {"ZAPI_INSTANCIA": "C", "ZAPI_SECRET_KEY": "S", "ZAPI_WEBHOOK_ID": "w"}
+    assert robo.apagar_webhook(cfg, http(httpx.Response(codigo))) is saiu
+    assert ("ZAPI_WEBHOOK_ID" in (pasta / ".env").read_text(encoding="utf-8")) is not saiu

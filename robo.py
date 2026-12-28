@@ -5,6 +5,7 @@
     robo.py vigiar       liga o robô e liga de novo se ele parar (é o que inicia com o Windows)
     robo.py situacao     mostra se está tudo funcionando
     robo.py parar        desliga
+    robo.py retirar      desliga de vez neste computador, para o robô ir para outro
 
 Modo piloto: o robô recebe os pedidos e a equipe emite as notas no Emissor Nacional.
 """
@@ -524,8 +525,44 @@ def cliente() -> int:
     return 0
 
 
+def apagar_webhook(cfg: dict, http: httpx.Client | None = None) -> bool:
+    """A Z-API para de mandar mensagens para este computador. O QR code continua valendo."""
+    if not cfg.get("ZAPI_WEBHOOK_ID"):
+        return True
+    base = cfg.get("ZAPI_URL_API") or "https://api.omni.z-api.io"
+    try:
+        r = (http or httpx.Client(timeout=20)).delete(
+            f"{base}/v1/channels/{cfg['ZAPI_INSTANCIA']}/webhooks/{cfg['ZAPI_WEBHOOK_ID']}",
+            headers={"Authorization": f"Bearer {cfg['ZAPI_SECRET_KEY']}"})
+    except httpx.HTTPError:
+        return False
+    if r.status_code >= 300 and r.status_code != 404:
+        return False
+    linhas = [x for x in ENV.read_text(encoding="utf-8").splitlines() if not x.startswith("ZAPI_WEBHOOK_ID=")]
+    gravar_privado(ENV, "\n".join([*linhas, ""]))
+    return True
+
+
+def retirar() -> int:
+    """Dois robôs no mesmo WhatsApp respondem em dobro: antes de ligar em outro computador, sai deste."""
+    print("O robô vai desligar e não liga mais com o Windows neste computador.")
+    print("Os pedidos e os clientes continuam guardados aqui.")
+    if not sim("Continuar?"):
+        return 0
+    if parar():
+        return 1
+    if WINDOWS:
+        inicio = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup/Robo de notas.lnk"
+        inicio.unlink(missing_ok=True)
+    if not ENV.exists() or apagar_webhook(dotenv_values(ENV)):
+        print("Pronto. Já pode instalar no outro computador, com as mesmas chaves da Z-API.")
+        return 0
+    print("Desligado, mas não consegui avisar a Z-API. Entre em app.omni.z-api.io e apague o webhook deste canal.")
+    return 1
+
+
 COMANDOS = {"configurar": configurar, "cliente": cliente, "rodar": rodar, "vigiar": vigiar,
-            "parar": parar, "situacao": situacao, "esperar": lambda: situacao(300)}
+            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(300)}
 
 if __name__ == "__main__":
     comando = COMANDOS.get(sys.argv[1] if len(sys.argv) > 1 else "")

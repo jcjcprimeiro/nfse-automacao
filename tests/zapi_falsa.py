@@ -39,6 +39,11 @@ class Z(BaseHTTPRequestHandler):
         ESTADO["mensagens"].append(corpo)
         self._responder(200, {"messageId": "1"})
 
+    def do_DELETE(self):
+        ESTADO["webhook"] = None
+        self.send_response(204)
+        self.end_headers()
+
     do_POST = do_PATCH = _gravar
 
     def log_message(self, *a):

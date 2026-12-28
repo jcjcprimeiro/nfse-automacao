@@ -155,6 +155,7 @@ mantém chaves, clientes e pedidos. Para testar outra versão, defina antes `$en
 `robo.py` liga com o Windows, reabre o túnel quando ele cai, recadastra o endereço na Z-API, avisa no painel se o
 celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O registro fica em `dados/robo.log`,
 sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
+Só um computador por vez pode ter o robô ligado no mesmo WhatsApp: antes de instalar em outro, use o atalho 6.
 O workflow `instalador do Windows` instala do zero num Windows limpo e testa tudo isso a cada mudança.
 
 ## Certificados A1 (um por empresa)

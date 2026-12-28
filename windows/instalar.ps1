@@ -75,6 +75,7 @@
         Atalho "$mesa\3 Ver se esta funcionando.lnk" "$pasta\windows\robo.cmd" 'situacao'
         Atalho "$mesa\4 Ligar o robo.lnk" "$pasta\windows\ligar.cmd" ''
         Atalho "$mesa\5 Desligar o robo.lnk" "$pasta\windows\robo.cmd" 'parar'
+        Atalho "$mesa\6 Mudar de computador.lnk" "$pasta\windows\robo.cmd" 'retirar'
         Atalho (Join-Path ([Environment]::GetFolderPath('Startup')) 'Robo de notas.lnk') "$pasta\python\pythonw.exe" 'robo.py vigiar'
 
         Write-Host "`nPrograma instalado."
