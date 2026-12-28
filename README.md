@@ -148,14 +148,19 @@ No PowerShell, sem precisar de administrador:
 
     irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/main/windows/instalar.ps1 | iex
 
-O instalador baixa tudo para `%LOCALAPPDATA%\RoboNotas`, faz as perguntas (chaves da Z-API, equipe, serviços e
-clientes), liga o robô e cria a pasta "Robo de notas" na Área de Trabalho. Rodar de novo atualiza o programa e
-mantém chaves, clientes e pedidos. Para testar outra versão, defina antes `$env:ROBO_VERSAO='nome-do-branch'`.
+O instalador baixa tudo para `%LOCALAPPDATA%\RoboNotas` sem perguntar nada, cria o ícone **Notas Fiscais** na Área de
+Trabalho e abre o painel. Senha, WhatsApp (Z-API), equipe, serviços, clientes, certificados A1 e modo de emissão são
+cadastrados no painel, só no próprio computador. Rodar de novo atualiza e mantém tudo.
+
+O pedido chega pelo WhatsApp ou pelo botão **Emitir nota fiscal**, e só sai depois que alguém aprova. Há três modos:
+pelo portal (a equipe emite no Emissor Nacional e registra a chave e o PDF), automática em teste (produção restrita) e
+automática valendo, que só aparece depois de uma nota de teste aceita. As senhas dos A1 ficam cifradas pelo Windows.
 
 `robo.py` liga com o Windows, reabre o túnel quando ele cai, recadastra o endereço na Z-API, avisa no painel se o
 celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O registro fica em `dados/robo.log`,
 sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
-Só um computador por vez pode ter o robô ligado no mesmo WhatsApp: antes de instalar em outro, use o atalho 6.
+Só um computador por vez pode ter o robô ligado no mesmo WhatsApp: antes de instalar em outro, use o atalho
+**Mudar de computador**.
 O workflow `instalador do Windows` instala do zero num Windows limpo e testa tudo isso a cada mudança.
 
 ## Certificados A1 (um por empresa)
