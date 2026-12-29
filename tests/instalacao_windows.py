@@ -223,14 +223,14 @@ def main() -> None:
     cadastros = estado()["cadastros"]
     pid, = processos("pythonw.exe")
     matar(pid)
-    assert ate(lambda: estado()["cadastros"] > cadastros, 1200), "não voltou"
+    assert ate(lambda: estado()["cadastros"] > cadastros, 1800), "não voltou"
     assert ate(lambda: robo("situacao").returncode == 0, 60)
     assert len(processos("cloudflared.exe")) == 1, "sobrou túnel aberto"
 
     passo("O túnel é derrubado e volta com outro endereço")
     velho = estado()["webhook"]
     matar(processos("cloudflared.exe")[0])
-    assert ate(lambda: estado()["webhook"] != velho, 1200), "não voltou"
+    assert ate(lambda: estado()["webhook"] != velho, 1800), "não voltou"
     conversa("emitir nota")
 
     passo("Cópia do dia")

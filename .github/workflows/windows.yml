@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: { parte: [painel, tunel] }  # o túnel é real, e o endereço dele às vezes demora minutos para valer
-    timeout-minutes: ${{ matrix.parte == 'painel' && 20 || 75 }}
+    timeout-minutes: ${{ matrix.parte == 'painel' && 20 || 100 }}
     env: { PYTHONUTF8: "1" }
     steps:
       - uses: actions/checkout@v4

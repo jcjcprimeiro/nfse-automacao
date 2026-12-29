@@ -150,7 +150,8 @@ def copiar_pedidos(origem: Path, hoje: date | None = None) -> Path | None:
     return destino
 
 
-LIGANDO, ESPERANDO = "Ligando. Pode levar até 15 minutos.", "Esperando o endereço novo valer. Pode levar até 15 minutos."
+LIGANDO = "Ligando. Pode levar até 15 minutos."
+ESPERANDO = "Esperando o endereço novo valer. Costuma levar até 15 minutos. Não precisa reiniciar."
 
 
 class Robo:
@@ -205,8 +206,8 @@ class Robo:
                 self.erro = ESPERANDO if "must resolve" in erro else f"Problema: {erro}"
                 log.warning("Cadastro na Z-API: %s", erro)
                 self.proximo_cadastro = time.monotonic() + 20
-                # A Cloudflare já levou de 10 segundos a quase 4 minutos para publicar um endereço novo (medido em
-                # 27 e 28/12/2026). Abrir outro recomeça a espera do zero: só vale depois de muito tempo.
+                # A Cloudflare já levou de 10 segundos a mais de 14 minutos para publicar um endereço novo (medido em
+                # 27, 28 e 29/12/2026). Abrir outro recomeça a espera do zero: só vale depois de muito tempo.
                 if agora - self.aberto_em > 1200 and "must resolve" in erro:
                     self.reabrir("a Z-API não achou o endereço em 20 minutos")
                 return
@@ -441,7 +442,7 @@ def retirar() -> int:
 
 
 COMANDOS = {"preparar": preparar, "rodar": rodar, "vigiar": vigiar, "abrir": abrir,
-            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(900)}
+            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(1800)}
 
 if __name__ == "__main__":
     comando = COMANDOS.get(sys.argv[1] if len(sys.argv) > 1 else "")
