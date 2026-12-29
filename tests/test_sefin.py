@@ -42,3 +42,40 @@ def test_recusa_vem_explicada():
     with pytest.raises(ErroSefin, match="E0014 Já existe") as e:
         cliente(lambda r: httpx.Response(400, json=corpo)).emitir(b"<DPS/>")
     assert e.value.codigos == ["E0014"]
+
+
+@pytest.mark.parametrize("codigos, envios, sai", [(["E0714", None], 2, True), (["E0714", "E0714"], 2, False),
+                                                  (["E0653"], 1, False)])
+def test_assinatura_recusada_tenta_a_outra_forma(pedido, monkeypatch, codigos, envios, sai):
+    from app import sefin
+    from app.emissores import EmissorNacional
+
+    from .test_assinatura import _cert_teste
+    vistos = []
+
+    class Falsa:
+        def __init__(self, *a):
+            pass
+
+        def chave_da_dps(self, id_dps):
+            return None
+
+        def emitir(self, xml):
+            vistos.append(xml.decode())
+            if codigo := codigos[len(vistos) - 1]:
+                raise ErroSefin(400, {"erros": [{"Codigo": codigo, "Descricao": "recusada"}]})
+            return {"chave": "3" * 50, "xml": "<NFSe/>"}
+
+    class Cofre:
+        def carregar(self, cnpj):
+            return _cert_teste()
+    monkeypatch.setattr(sefin, "ClienteSefin", Falsa)
+    monkeypatch.setattr("app.emissores.conferir", lambda p: None)
+    emissor = EmissorNacional(config.Config("producao_restrita", False, None, None, ""), Cofre())
+    if sai:
+        assert emissor.emitir(pedido)["chave"] == "3" * 50
+    else:
+        with pytest.raises(ErroSefin):
+            emissor.emitir(pedido)
+    assert len(vistos) == envios and "rsa-sha256" in vistos[0] and all("rsa-sha1" in x for x in vistos[1:])
+    assert len({x.split("<Signature ")[0] for x in vistos}) == 1  # a mesma nota, com o mesmo número

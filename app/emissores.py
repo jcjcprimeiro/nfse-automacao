@@ -56,18 +56,20 @@ class EmissorNacional(Emissor):
         if falta := conferir(p):
             raise RuntimeError(falta)
         chave_pem, cert_pem = self.cofre.carregar(p.prestador.cnpj)  # confere validade e CNPJ
-        dps = self._assinar(montar_dps(p, self.cfg.tp_amb), chave_pem, cert_pem)
+        dps = montar_dps(p, self.cfg.tp_amb)
         try:
             cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
             # Se uma tentativa anterior deste pedido passou sem a resposta chegar, busca a nota em vez de emitir outra.
             if chave := cliente.chave_da_dps(id_dps(p)):
                 return {**cliente.consultar(chave), "chave": chave}
-            try:
-                return cliente.emitir(para_bytes(dps))
-            except ErroSefin as e:
-                if "E0014" in e.codigos and (chave := cliente.chave_da_dps(id_dps(p))):  # já tinha saído
-                    return {**cliente.consultar(chave), "chave": chave}
-                raise
+            for algoritmo in ("sha256", "sha1"):
+                try:
+                    return cliente.emitir(para_bytes(self._assinar(dps, chave_pem, cert_pem, algoritmo)))
+                except ErroSefin as e:
+                    if "E0014" in e.codigos and (chave := cliente.chave_da_dps(id_dps(p))):  # já tinha saído
+                        return {**cliente.consultar(chave), "chave": chave}
+                    if algoritmo == "sha1" or "E0714" not in e.codigos:  # recusou a assinatura: tenta a do manual antigo
+                        raise
         except httpx.HTTPError as e:
             raise SemResposta(f"A NFS-e Nacional não respondeu ({type(e).__name__}). Clique em Tentar de novo: "
                               "se a nota tiver saído, o sistema encontra em vez de emitir outra.")

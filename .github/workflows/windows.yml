@@ -1,7 +1,7 @@
 name: instalador do Windows
 on:
   push:
-    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, .github/workflows/windows.yml]
+    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, tests/test_assinatura.py, tests/conferir_assinatura.ps1, .github/workflows/windows.yml]
   workflow_dispatch:
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
@@ -22,3 +22,16 @@ jobs:
       - name: Consultas de CNPJ e de CEP na internet (só informa)
         continue-on-error: true
         run: python -c "import comum; print(comum.consultar_cnpj('00000000000191')); print(comum.consultar_cep('01001000'))"
+  assinatura:  # o governo confere a assinatura com outro programa: aqui, o .NET do Windows faz esse papel
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env: { PYTHONUTF8: "1", MODO_SIMULADO: sim, ASSINADAS: "${{ github.workspace }}/assinadas" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r requirements.txt
+      - run: mkdir assinadas
+      - run: pytest -q tests/test_assinatura.py tests/test_dps.py tests/test_sefin.py
+      - shell: powershell
+        run: ./tests/conferir_assinatura.ps1 assinadas
