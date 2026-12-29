@@ -111,3 +111,18 @@ def test_usa_as_fontes_do_modelo(fisio):  # noqa: F811
     assert danfse.fontes() == ("Arial", "Arial-Bold", "MS-Sans")
     pdf = danfse.gerar(nfse(fisio))
     assert b"MicrosoftSansSerif" in pdf and b"Arial-BoldMT" in pdf
+
+
+def test_nota_cancelada_leva_a_marca(escrito, fisio, monkeypatch):  # noqa: F811
+    marcas = []
+    monkeypatch.setattr(danfse.Folha, "marca_dagua", lambda self, txt: marcas.append(txt))
+    escrito(nfse(fisio, "1"))
+    assert marcas == []
+    danfse.gerar(nfse(fisio, "1"), cancelada=True)
+    assert marcas == ["CANCELADA"]
+
+
+def test_cep_sem_o_zero_da_frente(fisio):  # noqa: F811
+    """O governo devolveu assim o CEP de quem emitiu, na primeira nota de verdade."""
+    xml = nfse(fisio, "1").replace("<CEP>06700000</CEP></enderNac>", "<CEP>6700000</CEP></enderNac>")
+    assert danfse.Nota(xml).pessoa("prest")["ibge_cep"] == "3513009 / 06.700-000"

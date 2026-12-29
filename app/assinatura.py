@@ -1,4 +1,4 @@
-"""Assina a DPS com o certificado A1 (PFX) do prestador, em XMLDSig sem prefixo.
+"""Assina a DPS ou o pedido de cancelamento com o certificado A1 (PFX) do prestador, em XMLDSig sem prefixo.
 
 Não usa signxml: ele canonicaliza o SignedInfo dentro do documento, e nesse caso a libxml2 põe xmlns="" onde não
 existe. A conta da assinatura sai errada, só outro programa percebe, e a Sefin recusa a nota (E0714).
@@ -40,17 +40,18 @@ def _b64(dado: bytes) -> str:
     return base64.b64encode(dado).decode()
 
 
-def assinar_dps(dps: etree._Element, chave_pem: bytes, cert_pem: bytes, algoritmo: str = "sha256") -> etree._Element:
+def assinar(doc: etree._Element, chave_pem: bytes, cert_pem: bytes, algoritmo: str = "sha256") -> etree._Element:
+    """Assina o primeiro elemento do documento, que é o que leva o Id (infDPS ou infPedReg)."""
     resumo, metodo, metodo_resumo = ALGORITMOS[algoritmo]
-    dps = etree.fromstring(etree.tostring(dps, encoding="UTF-8"))
-    inf = dps.find(f"{{{NFSE}}}infDPS")
+    doc = etree.fromstring(etree.tostring(doc, encoding="UTF-8"))
+    inf = doc[0]
 
     def novo(pai, nome: str, texto: str | None = None, **atributos) -> etree._Element:
         el = etree.SubElement(pai, f"{{{DSIG}}}{nome}", **atributos)
         el.text = texto
         return el
 
-    sig = etree.SubElement(dps, f"{{{DSIG}}}Signature", nsmap={None: DSIG})  # sem prefixo (evita E1228)
+    sig = etree.SubElement(doc, f"{{{DSIG}}}Signature", nsmap={None: DSIG})  # sem prefixo (evita E1228)
     info = novo(sig, "SignedInfo")
     novo(info, "CanonicalizationMethod", Algorithm=C14N)
     novo(info, "SignatureMethod", Algorithm=metodo)
@@ -64,4 +65,4 @@ def assinar_dps(dps: etree._Element, chave_pem: bytes, cert_pem: bytes, algoritm
     novo(sig, "SignatureValue", _b64(chave.sign(canonico(info), padding.PKCS1v15(), resumo())))
     cert = x509.load_pem_x509_certificate(cert_pem).public_bytes(Encoding.DER)
     novo(novo(novo(sig, "KeyInfo"), "X509Data"), "X509Certificate", _b64(cert))
-    return dps
+    return doc

@@ -138,6 +138,7 @@ class Nota:
             if self.no(rua) is None:
                 nac = rua = "emit/enderNac"
         mun, cep = self(f"{nac}/cMun"), self(f"{nac}/CEP")
+        cep = cep and cep.zfill(8)  # o governo devolve o do emitente sem o zero da frente
         cidade = tabelas.cidade(mun).replace("/", " / ") or junta(self(f"{ext}/xCidade"), self(f"{ext}/xEstProvReg"), self(f"{ext}/cPais"))
         return {"documento": documento(v["CNPJ"] or v["CPF"] or v["NIF"]), "im": v["IM"], "fone": telefone(v["fone"]),
                 "nome": v["xNome"], "email": v["email"], "cidade": cidade,
@@ -164,6 +165,16 @@ class Folha:
         self.c.setFillGray(0.95)
         self.c.rect(x * cm, A4[1] - (y + altura) * cm, largura * cm, altura * cm, stroke=0, fill=1)
         self.c.setFillGray(0)
+
+    def marca_dagua(self, txt: str) -> None:
+        """Na diagonal, em Arial e cinza de 35%, atrás do texto (item 2.5 da nota técnica, que pede pelo menos 50 pontos)."""
+        self.c.saveState()
+        self.c.setFillColorCMYK(0, 0, 0, 0.35)
+        self.c.setFont(self.titulo, 80)
+        self.c.translate(A4[0] / 2, A4[1] / 2)
+        self.c.rotate(50)
+        self.c.drawCentredString(0, -28, txt)
+        self.c.restoreState()
 
     def divisoria(self) -> None:
         self.c.setLineWidth(0.5)
@@ -389,11 +400,13 @@ def _tributacao(f: Folha, n: Nota) -> None:
         bloco(f, n)
 
 
-def gerar(xml: str | bytes) -> bytes:
+def gerar(xml: str | bytes, cancelada: bool = False) -> bytes:
     """PDF de uma página, em A4. Levanta ValueError se o XML não for de uma nota autorizada."""
     n, saida = Nota(xml), BytesIO()
     f = Folha(Canvas(saida, pagesize=A4))
     f.c.setTitle(f"NFS-e {n('nNFSe')}")
+    if cancelada:
+        f.marca_dagua("CANCELADA")
     f.c.setLineWidth(1)
     f.c.rect(0.2 * cm, 0.2 * cm, A4[0] - 0.4 * cm, A4[1] - 0.4 * cm)
     _cabecalho(f, n)

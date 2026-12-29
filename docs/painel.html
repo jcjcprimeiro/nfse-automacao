@@ -304,7 +304,7 @@ const SERVICOS=[
 const REG={simples_nacional:'Simples Nacional',presumido:'Lucro Presumido',real:'Lucro Real',mei:'MEI'};
 const DEPTOS={fiscal:'Fiscal',dp:'Pessoal',contabil:'Contábil',societario:'Societário'};
 const ST_T={pendente:'A fazer',andamento:'Em andamento',feito:'Concluída'};
-const ST_N={aguardando_aprovacao:'Aguardando aprovação',emitindo:'Emitindo',emitida:'Emitida',devolvida:'Devolvida',erro:'Com erro'};
+const ST_N={aguardando_aprovacao:'Aguardando aprovação',emitindo:'Emitindo',emitida:'Emitida',devolvida:'Devolvida',erro:'Com erro',cancelada:'Cancelada'};
 const ETAPAS=[['novo','Lead novo'],['contato','Primeiro contato'],['proposta','Proposta enviada'],['negociacao','Negociação'],['ganho','Fechado']];
 const ONB=['Contrato assinado','Procuração no e-CAC','Certificado digital A1 recebido','Acesso à prefeitura e cadastro NFS-e','Documentos dos sócios','Regime tributário confirmado','Folha e funcionários levantados','Boas-vindas no WhatsApp e link do formulário de notas'];
 
@@ -380,7 +380,7 @@ async function api(path,opt={}){
   if(!r.ok){let m=r.status+'';try{const j=await r.json();m=typeof j.detail=='string'?j.detail:JSON.stringify(j.detail)}catch{}throw new Error(m)}
   return r.json();
 }
-const doPedido=p=>({id:p.id,cl:(S.clientes.find(c=>dig(c.cnpj)===dig(p.prestador.cnpj))||{}).id,prestador:p.prestador.razao_social,doc:p.tomador_documento,nome:p.tomador_nome,email:p.tomador_email,serv:p.servico.codigo_trib_nacional,valor:Number(p.valor),origem:p.origem,status:p.status,criado:p.criado_em,comp:p.competencia,aprovado:p.aprovado_por,chave:p.chave_acesso,xml:p.xml_nfse,motivo:p.motivo,desc:p.servico.descricao,cnpj:p.prestador.cnpj,teste:p.teste,falhou:p.aviso_falhou,tel:p.telefone_whatsapp,pdf:p.tem_pdf,amb:p.ambiente,bruto:p,srv:true});
+const doPedido=p=>({id:p.id,cl:(S.clientes.find(c=>dig(c.cnpj)===dig(p.prestador.cnpj))||{}).id,prestador:p.prestador.razao_social,doc:p.tomador_documento,nome:p.tomador_nome,email:p.tomador_email,serv:p.servico.codigo_trib_nacional,valor:Number(p.valor),origem:p.origem,status:p.status,criado:p.criado_em,comp:p.competencia,aprovado:p.aprovado_por,chave:p.chave_acesso,xml:p.xml_nfse,motivo:p.motivo,desc:p.servico.descricao,cnpj:p.prestador.cnpj,teste:p.teste,falhou:p.aviso_falhou,tel:p.telefone_whatsapp,pdf:p.tem_pdf,amb:p.ambiente,canc:p.cancelamento,bruto:p,srv:true});
 async function syncSrv(silencioso){
   try{SRV.status=await api('/status');piloto(SRV.status.equipe);if(S.piloto)await syncO();SRV.notas=(await api('/pedidos')).map(doPedido);SRV.ok=true;SRV.erro=''}
   catch(e){SRV.ok=false;SRV.erro=e.message==='Failed to fetch'?'Não encontrei o servidor nesse endereço. Ele está rodando?':e.message;if(!silencioso)toast('Servidor: '+SRV.erro)}
@@ -392,7 +392,8 @@ const notas=()=>S.cfg.modo==='srv'?SRV.notas:S.notas;
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,4500)}
 const bd=(t,c='')=>`<span class="bd ${c}">${esc(t)}</span>`;
 const bT=s=>bd(ST_T[s],s=='feito'?'g':s=='andamento'?'b':'a');
-const bN=s=>bd(S.piloto&&s=='aguardando_aprovacao'?'Para aprovar':ST_N[s]||s,{emitida:'g',aguardando_aprovacao:'a',emitindo:'b',devolvida:'r',erro:'r'}[s]);
+const bN=s=>bd(S.piloto&&s=='aguardando_aprovacao'?'Para aprovar':ST_N[s]||s,{emitida:'g',aguardando_aprovacao:'a',emitindo:'b',devolvida:'r',erro:'r',cancelada:'r'}[s]);
+const chaveOk=c=>/^\d{9}[0-9A-Z]{14}\d{22}[0-9A-Z]{4}\d$/i.test(c);
 const prazo=p=>{const d=ate(p);return `${br(p)}<span class="sub ${d<0?'late':''}">${d<0?`atrasada ${-d} dia${d<-1?'s':''}`:d==0?'vence hoje':d==1?'vence amanhã':`em ${d} dias`}</span>`};
 const opts=(arr,sel)=>arr.map(([v,t])=>`<option value="${esc(v)}" ${v==sel?'selected':''}>${esc(t)}</option>`).join('');
 const optCli=sel=>opts(S.clientes.map(c=>[c.id,c.razao]),sel);
@@ -401,14 +402,14 @@ const tabela=(cols,rows,vazio)=>rows.length?`<div class="tw scroll"><table class
 const seg=(attr,items,cur)=>`<div class="seg" role="group">${items.map(([v,t,n])=>`<button data-${attr}="${v}" aria-pressed="${cur==v}">${t}${n!=null?`<b>${n}</b>`:''}</button>`).join('')}</div>`;
 
 function dlgHead(t){return `<div class="dh"><h2>${esc(t)}</h2><button class="xb" data-act="fechar" aria-label="Fechar">${ic('x')}</button></div>`}
-function form(titulo,campos,onOk,{ok='Salvar',wide=false,extra='',intro=''}={}){
+function form(titulo,campos,onOk,{ok='Salvar',fechar='Cancelar',wide=false,extra='',intro=''}={}){
   const d=$('#dlg');d.className=wide?'wide':'';
   const campo=f=>f.sec?`<h3 class="sec">${esc(f.sec)}</h3>`:f.mais?`<details class="mais"${f.abre?' open':''}><summary>${esc(f.mais)}</summary><div class="f2">${f.campos.map(campo).join('')}</div></details>`:f.bloco!=null?`<div style="grid-column:1/-1">${f.bloco}</div>`:`<div style="${f.full?'grid-column:1/-1':''}"><label for="f_${f.id}">${esc(f.label)}</label>${
     f.type=='select'?`<select id="f_${f.id}" ${f.req?'required':''}>${f.html}</select>`:
     f.type=='textarea'?`<textarea id="f_${f.id}" rows="${f.linhas||3}" ${f.attrs||''}>${esc(f.value)}</textarea>`:
     `<input id="f_${f.id}" type="${f.type||'text'}" value="${esc(f.value??'')}" ${f.req?'required':''} ${f.attrs||''}>`}${f.hint?`<p class="hint">${f.hint}</p>`:''}</div>`;
   const ids=l=>l.flatMap(f=>f.campos?ids(f.campos):f.id?[f.id]:[]);
-  d.innerHTML=`<form method="dialog" id="f">${dlgHead(titulo)}<div class="db">${intro?`<p class="hint">${intro}</p>`:''}<div class="f2">${campos.map(campo).join('')}</div>${extra}</div><div class="df"><p class="small" id="ferr" role="alert"></p><button class="btn alt" value="x" formnovalidate>Cancelar</button><button class="btn pri" value="ok">${esc(ok)}</button></div></form>`;
+  d.innerHTML=`<form method="dialog" id="f">${dlgHead(titulo)}<div class="db">${intro?`<p class="hint">${intro}</p>`:''}<div class="f2">${campos.map(campo).join('')}</div>${extra}</div><div class="df"><p class="small" id="ferr" role="alert"></p><button class="btn alt" value="x" formnovalidate>${fechar}</button><button class="btn pri" value="ok">${esc(ok)}</button></div></form>`;
   d.showModal();
   $('#f').addEventListener('submit',e=>{
     if(e.submitter?.value!=='ok')return;
@@ -548,7 +549,7 @@ R.notas=()=>{
   return head('Notas fiscais','O cliente pede pelo WhatsApp ou pelo formulário, a equipe confere e aprova, e o sistema emite a NFS-e e devolve ao cliente.',`<button class="btn pri" data-act="novaNota">${ic('plus')}Nova nota</button>`)+modo+
   `<div class="flow"><div><span class="k">${ns.length}</span><small>1</small><b>Pedidos recebidos</b><small>WhatsApp ou formulário</small></div><div><span class="k">${c('aguardando_aprovacao')}</span><small>2</small><b>Conferir e aprovar</b><small>alguém da equipe</small></div><div><span class="k">${c('emitida')}</span><small>3</small><b>Emitida</b><small>NFS-e Nacional</small></div><div><span class="k">${c('devolvida')+c('erro')}</span><small>4</small><b>Devolvida ou erro</b><small>volta para o cliente corrigir</small></div></div>`+
   seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')],['todas','Todas',ns.length]],fs)+
-  tabela(['Nº','Prestador','Tomador','Serviço','Valor','Situação',''],lst.map(n=>`<tr><td>${n.id}</td><td>${esc(n.prestador||cli(n.cl).razao)}<span class="sub">pedido por ${n.origem=='whatsapp'?'WhatsApp':'formulário'} · ${br(n.criado)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${esc(n.desc||servico(n.serv).desc)}</td><td><b>${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&n.status=='emitida'?'<span class="sub">teste, sem valor fiscal</span>':''}${n.falhou?'<span class="sub" style="color:var(--r);max-width:260px">O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.</span>':''}${n.motivo?`<span class="sub" style="color:var(--r);max-width:260px">${esc(n.motivo)}</span>`:''}</td><td class="act">${n.status=='aguardando_aprovacao'?`<div class="row" style="justify-content:flex-end"><button class="btn alt sm" data-devolver="${n.id}">Devolver</button><button class="btn ok sm" data-aprovar="${n.id}">${ic('check')}${srv&&st?.manual?'Registrar nota':'Aprovar e emitir'}</button></div>`:n.status=='emitida'?`<button class="btn alt sm" data-vernota="${n.id}">Ver nota</button>`:''}</td></tr>`),fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.')+
+  tabela(['Nº','Prestador','Tomador','Serviço','Valor','Situação',''],lst.map(n=>`<tr><td>${n.id}</td><td>${esc(n.prestador||cli(n.cl).razao)}<span class="sub">pedido por ${n.origem=='whatsapp'?'WhatsApp':'formulário'} · ${br(n.criado)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${esc(n.desc||servico(n.serv).desc)}</td><td><b>${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&/emitida|cancelada/.test(n.status)?'<span class="sub">teste, sem valor fiscal</span>':''}${n.canc?`<span class="sub">em ${br(n.canc.em)}, por ${esc(n.canc.por)}</span>`:''}${n.falhou?'<span class="sub" style="color:var(--r);max-width:260px">O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.</span>':''}${n.motivo?`<span class="sub" style="color:var(--r);max-width:260px">${esc(n.motivo)}</span>`:''}</td><td class="act">${n.status=='aguardando_aprovacao'?`<div class="row" style="justify-content:flex-end"><button class="btn alt sm" data-devolver="${n.id}">Devolver</button><button class="btn ok sm" data-aprovar="${n.id}">${ic('check')}${srv&&st?.manual?'Registrar nota':'Aprovar e emitir'}</button></div>`:n.status=='emitida'?`<button class="btn alt sm" data-vernota="${n.id}">Ver nota</button>`:''}</td></tr>`),fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.')+
   `<details class="card" style="margin-top:16px" ${srv&&!(SRV.ok&&!SRV.status?.simulado)?'open':''}><summary style="cursor:pointer;min-height:40px;display:flex;align-items:center"><span><h2>Como fazer o teste de emissão de verdade</h2><span class="sub">Clique para ver o passo a passo</span></span></summary><ol class="steps">
 <li>No computador com o certificado A1, baixe o projeto do GitHub e instale: <code>pip install -r requirements.txt</code>.</li>
 <li>Copie <code>.env.example</code> para <code>.env</code> e preencha <code>MODO_SIMULADO=nao</code>, <code>NFSE_AMBIENTE=producao_restrita</code>, <code>CERT_A1_CAMINHO</code>, <code>CERT_A1_SENHA</code> e o código IBGE do município do prestador em <code>MUNICIPIOS_NACIONAL</code>.</li>
@@ -689,7 +690,7 @@ function registrar(id){
   const n=notas().find(x=>x.id==id),l=(t,v)=>`<b>${t}:</b> ${esc(v)}<br>`;
   form(`Registrar nota do pedido ${n.id}`,[{id:'chave',label:'Chave de acesso (50 números)',full:1,attrs:'inputmode="numeric" autocomplete="off"',hint:'Deixe em branco só se o município não usa o padrão nacional.'}],v=>{
     const ch=v.chave.replace(/\s/g,'');
-    if(ch&&!/^\d{50}$/.test(ch))return 'A chave tem 50 números. Confira ou deixe em branco.';
+    if(ch&&!chaveOk(ch))return 'A chave tem 50 letras e números. Confira ou deixe em branco.';
     api(`/pedidos/${id}/registrar`,{method:'POST',body:JSON.stringify({funcionario:pessoa(S.eu),chave:ch})}).then(async r=>{await syncSrv(true);render();toast(r.aviso_falhou?'Nota registrada, mas o aviso não chegou ao cliente.':'Nota registrada. Agora envie o PDF ao cliente.')}).catch(e=>toast('Erro: '+e.message));
   },{ok:'Já emiti, registrar',intro:`Emita a nota no Emissor Nacional com estes dados e cole a chave abaixo.<br><br>${l('Prestador',`${n.prestador} (${fmtDoc(n.cnpj)})`)}${l('Tomador',`${n.nome} (${fmtDoc(n.doc)})`)}${l('Código do serviço',n.serv)}${l('Descrição',n.desc)}${l('Valor',brl(n.valor))}${l('Competência',br(n.comp))}`});
 }
@@ -828,15 +829,15 @@ PV.notas=()=>{
   const bt=(at,id,txt,cl='alt')=>`<button class="btn ${cl} sm" data-${at}="${id}">${txt}</button>`;
   const acoes=n=>n.status=='aguardando_aprovacao'?bt('devolver',n.id,'Devolver')+(faltaNota(n)?bt('ofedit',n.id,'Completar','pri'):bt('ofedit',n.id,'Editar')+bt('aprovar',n.id,ic('check')+(man?'Registrar nota':'Aprovar e emitir'),'ok'))
     :n.status=='erro'?bt('devolver',n.id,'Devolver')+bt('registrar',n.id,'Emiti no portal')+bt('ofedit',n.id,'Corrigir',faltaNota(n)?'pri':'alt')+(man||faltaNota(n)?'':bt('aprovar',n.id,'Tentar de novo','ok'))
-    :n.status=='emitida'?bt('vernota',n.id,'Ver nota'):'';
+    :/emitida|cancelada/.test(n.status)?bt('vernota',n.id,'Ver nota'):'';
   const vermelho=t=>`<span class="sub" style="color:var(--r);min-width:130px;max-width:320px">${t}</span>`;
   return head('Notas fiscais','O cliente pede pelo WhatsApp, ou vocês criam aqui. A nota só sai depois que alguém da equipe aprova.',`<button class="btn pri" data-act="ofNota">${ic('plus')}Emitir nota fiscal</button>`)+
   (falta.length?`<div class="card" style="margin-bottom:16px"><h2>Para começar</h2>${passos().map(([ok,t,a,b])=>`<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><span>${ok?bd('Pronto','g'):bd('Falta','a')} ${t}</span>${ok?'':`<button class="btn ${falta[0][1]==t?'pri':'alt'} sm" data-act="${a}">${b}</button>`}</div>`).join('')}</div>`:'')+
   (SRV.ok?(O.cfg?.whatsapp.configurado?robo(st.robo):''):!SRV.erro?'':robo({ok:false,texto:'O programa está desligado. Abra de novo pelo ícone Notas Fiscais, na Área de Trabalho.'}))+
   (SRV.ok&&st.emissao=='manual'&&O.clientes.some(c=>c.certificado?.situacao=='ok')?`<div class="mode" style="--c:#0E6A9E"><div><b>Emitir sozinho, sem entrar no portal</b><span class="sub">Já há cliente com o A1 salvo. A emissão automática em teste usa o A1 e envia ao governo, sem valor fiscal. Depois que uma nota for aceita, dá para emitir valendo.</span></div><button class="btn pri sm" data-act="ofLigarTeste">Ligar emissão automática em teste</button></div>`:'')+
   (em&&SRV.ok?`<div class="mode" style="--c:${em[2]}"><div><b>Emissão: ${em[0].toLowerCase()}</b><span class="sub">${em[1]}</span></div><button class="btn alt sm" data-act="ofEmissao">Mudar</button></div>`:'')+
-  seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')+c('emitindo')],['todas','Todas',ns.length]],fs)+
-  tabela(['WhatsApp','Empresa que emite','Quem recebe','Serviço','Valor','Situação',''],lst.map(n=>{const ft=/aguardando|erro/.test(n.status)&&faltaNota(n);return `<tr><td>${n.tel?`<b style="white-space:nowrap">${fone(n.tel)}</b>`:'<span class="mut">não enviar</span>'}<span class="sub">nº ${n.id} · ${br(n.criado)}<br>${n.origem=='painel'?'criada no painel':'pediu no WhatsApp'}</span></td><td><b>${esc(n.prestador)}</b><span class="sub">${fmtDoc(n.cnpj)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${n.serv?`<b>${esc(curto(nomeServ(n)||n.desc))}</b>`:''}<span class="sub">${esc(n.desc)}</span></td><td><b style="white-space:nowrap">${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&n.status=='emitida'?'<span class="sub">teste, sem valor fiscal</span>':''}${n.falhou?vermelho('O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.'):''}${n.status=='emitida'&&n.xml&&!n.pdf&&!n.teste?vermelho('A nota saiu, mas o PDF não foi montado. Baixe o PDF no portal e mande por aqui.'):''}${ft?vermelho(`Falta ${ft}.`):''}${n.motivo&&!ft?vermelho(esc(n.motivo)):''}</td><td class="act"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;min-width:142px">${acoes(n)}</div></td></tr>`}),
+  seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],...(c('cancelada')?[['cancelada','Canceladas',c('cancelada')]]:[]),['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')+c('emitindo')],['todas','Todas',ns.length]],fs)+
+  tabela(['WhatsApp','Empresa que emite','Quem recebe','Serviço','Valor','Situação',''],lst.map(n=>{const ft=/aguardando|erro/.test(n.status)&&faltaNota(n);return `<tr><td>${n.tel?`<b style="white-space:nowrap">${fone(n.tel)}</b>`:'<span class="mut">não enviar</span>'}<span class="sub">nº ${n.id} · ${br(n.criado)}<br>${n.origem=='painel'?'criada no painel':'pediu no WhatsApp'}</span></td><td><b>${esc(n.prestador)}</b><span class="sub">${fmtDoc(n.cnpj)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${n.serv?`<b>${esc(curto(nomeServ(n)||n.desc))}</b>`:''}<span class="sub">${esc(n.desc)}</span></td><td><b style="white-space:nowrap">${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&/emitida|cancelada/.test(n.status)?'<span class="sub">teste, sem valor fiscal</span>':''}${n.canc?`<span class="sub">em ${br(n.canc.em)}, por ${esc(n.canc.por)}</span>`:''}${n.falhou?vermelho('O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.'):''}${n.status=='emitida'&&n.xml&&!n.pdf&&!n.teste?vermelho('A nota saiu, mas o PDF não foi montado. Baixe o PDF no portal e mande por aqui.'):''}${ft?vermelho(`Falta ${ft}.`):''}${n.motivo&&!ft?vermelho(esc(n.motivo)):''}</td><td class="act"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;min-width:142px">${acoes(n)}</div></td></tr>`}),
     !SRV.ok&&!SRV.erro?'Carregando…':fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.');
 };
 PV.clientes=()=>head('Clientes','Cada cliente fica ligado ao celular dele. Quando esse número escrever “emitir nota fiscal”, o robô já responde em nome da empresa.',`<button class="btn pri" data-act="ofCliente">${ic('plus')}Cadastrar cliente</button>`)+
@@ -1043,7 +1044,7 @@ function resumo(n,portal){
 function ofAprovar(id){
   const n=notas().find(x=>x.id==id),vale=SRV.status.emissao=='producao';
   if(faltaNota(n))return ofNota(null,id);
-  const testou=notas().some(x=>x.cnpj==n.cnpj&&x.status=='emitida'&&x.amb=='producao_restrita');
+  const testou=notas().some(x=>x.cnpj==n.cnpj&&/emitida|cancelada/.test(x.status)&&x.amb=='producao_restrita');
   formSrv('Conferir e emitir',[],async()=>{
     toast('Emitindo…');const r=await post(`/pedidos/${id}/aprovar`,{funcionario:pessoa(S.eu)});
     F.nota=r.status;return r.status=='emitida'?(r.aviso_falhou?'Nota emitida, mas o aviso não chegou ao cliente.':'Nota emitida.'):'A nota não saiu. Veja o motivo em Com erro.';
@@ -1052,24 +1053,39 @@ function ofAprovar(id){
 }
 function ofRegistrar(id){
   const n=notas().find(x=>x.id==id);
-  formSrv(`Registrar nota do pedido ${n.id}`,[{id:'chave',label:'Chave de acesso (50 números)',full:1,attrs:'inputmode="numeric" autocomplete="off"',hint:'Deixe em branco só se o município não usa o padrão nacional.'},{id:'pdf',label:'PDF da nota (opcional)',type:'file',full:1,attrs:'accept="application/pdf"',hint:'O robô manda o arquivo para o WhatsApp do cliente.'}],async v=>{
-    const ch=v.chave.replace(/\s/g,'');if(ch&&!/^\d{50}$/.test(ch))throw new Error('A chave tem 50 números. Confira ou deixe em branco.');
+  formSrv(`Registrar nota do pedido ${n.id}`,[{id:'chave',label:'Chave de acesso (50 letras e números)',full:1,attrs:'autocomplete="off"',hint:'Deixe em branco só se o município não usa o padrão nacional.'},{id:'pdf',label:'PDF da nota (opcional)',type:'file',full:1,attrs:'accept="application/pdf"',hint:'O robô manda o arquivo para o WhatsApp do cliente.'}],async v=>{
+    const ch=v.chave.replace(/\s/g,'');if(ch&&!chaveOk(ch))throw new Error('A chave tem 50 letras e números. Confira ou deixe em branco.');
     const f=$('#f_pdf').files[0],r=await post(`/pedidos/${id}/registrar`,{funcionario:pessoa(S.eu),chave:ch,pdf_b64:f?await lerArquivo(f):''});
     F.nota='emitida';return r.aviso_falhou?'Nota registrada, mas o aviso não chegou ao cliente.':'Nota registrada.'+(n.tel?' O cliente já recebeu no WhatsApp.':'');
   },{ok:'Já emiti, registrar',intro:`Emita no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com estes dados e cole a chave.<br><br>${resumo(n)}`});
 }
 function ofVer(id){
-  const n=notas().find(x=>x.id==id),d=$('#dlg'),l=(t,v)=>v?`<b>${t}:</b> ${v}<br>`:'';
+  const n=notas().find(x=>x.id==id),d=$('#dlg'),c=n.canc,l=(t,v)=>v?`<b>${t}:</b> ${v}<br>`:'';
   d.className='';d._xml=n.xml;
-  d.innerHTML=`${dlgHead(`Nota do pedido ${n.id} · ${brl(n.valor)}`)}<div class="db"><p>${resumo(n)}${l('Aprovada por',esc(n.aprovado||'—'))}</p><p><b>Chave de acesso</b><br><code>${esc(n.chave||'não informada')}</code></p>${n.teste?'<p class="mut">Nota de teste, sem valor fiscal.</p>':''}</div>
-  <div class="df">${n.xml?`<button class="btn alt" data-ofxml="${n.id}">Baixar XML</button>`:''}${n.pdf?`<a class="btn alt" target="_blank" rel="noopener" href="${esc(S.cfg.url.replace(/\/$/,''))}/pedidos/${n.id}/pdf">Abrir PDF</a>`:''}${n.chave&&!n.teste?`<a class="btn alt" target="_blank" rel="noopener" href="https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${esc(n.chave)}">Consultar no portal</a>`:''}${n.teste?'':`<button class="btn pri" data-ofpdf="${n.id}">${n.tel?'Mandar PDF ao cliente':n.pdf?'Trocar o PDF':'Guardar PDF'}</button>`}</div>`;
+  d.innerHTML=`${dlgHead(`Nota do pedido ${n.id} · ${brl(n.valor)}`)}<div class="db"><p>${resumo(n)}${l('Aprovada por',esc(n.aprovado||'—'))}</p><p><b>Chave de acesso</b><br><code>${esc(n.chave||'não informada')}</code></p>${n.teste?'<p class="mut">Nota de teste, sem valor fiscal.</p>':''}${n.motivo?`<p style="color:var(--r)">${esc(n.motivo)}</p>`:''}${c?`<p style="color:var(--r)"><b>Cancelada</b> em ${br(c.em)}, por ${esc(c.por)}${c.no_portal?', no Emissor Nacional':''}.<br>${MOTIVOS[c.codigo]}: ${esc(c.justificativa)}</p>`:''}</div>
+  <div class="df">${c?'':`<button class="btn alt" style="color:var(--r);margin-right:auto" data-ofcanc="${n.id}">Cancelar nota</button>`}${n.xml?`<button class="btn alt" data-ofxml="${n.id}">Baixar XML</button>`:''}${c?.xml?`<button class="btn alt" data-ofxmlc="${n.id}">XML do cancelamento</button>`:''}${n.pdf?`<a class="btn alt" target="_blank" rel="noopener" href="${esc(S.cfg.url.replace(/\/$/,''))}/pedidos/${n.id}/pdf">Abrir PDF</a>`:''}${n.chave&&!n.teste?`<a class="btn alt" target="_blank" rel="noopener" href="https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${esc(n.chave)}">Consultar no portal</a>`:''}${n.teste||c?'':`<button class="btn pri" data-ofpdf="${n.id}">${n.tel?'Mandar PDF ao cliente':n.pdf?'Trocar o PDF':'Guardar PDF'}</button>`}</div>`;
   d.showModal();
 }
+const MOTIVOS={1:'Erro na emissão',2:'Serviço não prestado',9:'Outro motivo'};
+function ofCancelar(id){
+  const n=notas().find(x=>x.id==id),num=n.xml?.match(/<nNFSe>(\d+)</)?.[1],l=(t,v)=>v?`<b>${t}:</b> ${v}<br>`:'';
+  $('#dlg').close();
+  formSrv('Cancelar nota',[
+    {id:'cod',label:'Motivo',type:'select',req:1,full:1,html:opts([['','Escolha…'],...Object.entries(MOTIVOS)])},
+    {id:'just',label:'Explique o motivo',type:'textarea',full:1,attrs:'required minlength="15" maxlength="255"',hint:'De 15 a 255 letras. Vai para o governo e fica guardado com a nota.'},
+    {id:'onde',label:'Onde cancelar',type:'select',full:1,html:opts([...(n.chave?[['','Por aqui, agora']]:[]),['portal','Já cancelei no Emissor Nacional, só marcar aqui']])},
+    ...(n.tel&&!(n.teste&&n.origem!='whatsapp')?[{id:'av',label:'Avisar o cliente?',type:'select',full:1,html:opts([['1','Mandar no WhatsApp'],['','Não mandar']])}]:[]),
+    {id:'conf',label:'Para confirmar, escreva CANCELAR',req:1,full:1,attrs:'autocomplete="off"'}
+  ],async v=>{
+    const r=await post(`/pedidos/${id}/cancelar`,{funcionario:pessoa(S.eu),codigo:v.cod,justificativa:v.just,confirmacao:v.conf,no_portal:v.onde=='portal',avisar:!!v.av});
+    F.nota='cancelada';return r.aviso_falhou?'Nota cancelada, mas o aviso não chegou ao cliente.':v.av?'Nota cancelada. O cliente já foi avisado.':'Nota cancelada.';
+  },{ok:'Cancelar nota',fechar:'Voltar',intro:`${l('Nota',num&&'nº '+num)}${l('Empresa que emitiu',esc(n.prestador))}${l('Quem recebeu',esc(n.nome))}${l('Valor',brl(n.valor))}<br>${n.teste?'Esta nota é um teste, sem valor fiscal.':'<b style="color:var(--r)">Esta nota tem valor fiscal, e o cancelamento não pode ser desfeito.</b> A prefeitura define o prazo e o valor máximo. Se ela não deixar, a nota continua valendo e o motivo aparece aqui.'}`});
+}
 function ofPdf(id){const n=notas().find(x=>x.id==id);$('#dlg').close();formSrv('PDF da nota',[{id:'pdf',label:n.pdf&&n.tel?'Outro arquivo PDF (opcional)':'Arquivo PDF baixado do portal',type:'file',req:n.pdf&&n.tel?0:1,full:1,attrs:'accept="application/pdf"',hint:n.pdf&&n.tel?'Sem escolher nada, vai o PDF que já está guardado.':''}],async()=>{const f=$('#f_pdf').files[0];await post(`/pedidos/${id}/pdf`,{pdf_b64:f?await lerArquivo(f):''});return n.tel?'PDF enviado ao cliente.':'PDF guardado.'},{ok:n.tel?'Mandar no WhatsApp':'Guardar',intro:n.tel?`Vai para ${fone(n.tel)}.`:''})}
-function ofXml(id){const n=notas().find(x=>x.id==id),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([n.xml],{type:'text/xml'}));a.download=`${n.teste?'TESTE-':''}NFS-e-${id}.xml`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function ofXml(id,canc){const n=notas().find(x=>x.id==id),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([canc?n.canc.xml:n.xml],{type:'text/xml'}));a.download=`${n.teste?'TESTE-':''}NFS-e-${id}${canc?'-cancelamento':''}.xml`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function cliqueO(ds){
   if(ds.ofedit&&$('#dlg').open)$('#dlg').close();
-  const f={ofcert:ofCert,ofcli:ofCliente,ofnota:ofNota,ofedit:id=>ofNota(null,id),ofdel:ofRemover,registrar:ofRegistrar,ofpdf:ofPdf,ofxml:ofXml};
+  const f={ofcert:ofCert,ofcli:ofCliente,ofnota:ofNota,ofedit:id=>ofNota(null,id),ofdel:ofRemover,registrar:ofRegistrar,ofpdf:ofPdf,ofxml:id=>ofXml(id),ofxmlc:id=>ofXml(id,1),ofcanc:ofCancelar};
   for(const k in f)if(ds[k]!=null){f[k](Number(ds[k]));return true}
 }
 const ofLigarTeste=async()=>{try{await post('/configuracao/emissao',{modo:'teste'});await syncSrv(true);render();toast('Emissão automática em teste ligada. Agora é só emitir uma nota.')}catch(e){toast('Erro: '+e.message)}};

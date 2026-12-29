@@ -165,6 +165,11 @@ O pedido chega pelo WhatsApp ou pelo botão **Emitir nota fiscal**, e só sai de
 pelo portal (a equipe emite no Emissor Nacional e registra a chave e o PDF), automática em teste (produção restrita) e
 automática valendo, que só aparece depois de uma nota de teste aceita. As senhas dos A1 ficam cifradas pelo Windows.
 
+**Cancelar nota** fica dentro de **Ver nota**. Pede o motivo e a palavra CANCELAR, manda o pedido assinado com o A1 para o
+ambiente em que a nota saiu e só marca **Cancelada** depois que o governo confirma. O PDF passa a ter a marca CANCELADA e o
+cliente é avisado no WhatsApp. O prazo e o valor máximo são de cada prefeitura: fora deles, a nota continua valendo e o
+painel manda pedir análise fiscal no Emissor Nacional. O painel ainda não substitui notas nem abre essa análise.
+
 `robo.py` liga com o Windows, reabre o túnel quando ele cai, recadastra o endereço na Z-API, avisa no painel se o
 celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O registro fica em `dados/robo.log`,
 sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
@@ -186,5 +191,4 @@ Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repo
 
 - Emitir uma nota aceita na produção restrita com o certificado A1 real da empresa.
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
-- Marca d'água de nota cancelada ou substituída no PDF, quando o painel passar a cancelar notas.
 - Integrar com o ERP do escritório.

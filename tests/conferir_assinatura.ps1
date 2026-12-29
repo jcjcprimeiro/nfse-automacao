@@ -14,12 +14,12 @@ function Conferir([string]$texto, [bool]$espacos) {
     $ass.CheckSignature($cert, $true)
 }
 $arquivos = Get-ChildItem $pasta -Filter *.xml
-if ($arquivos.Count -ne 2) { throw "Esperava 2 notas assinadas, achei $($arquivos.Count)" }
+if ($arquivos.Count -ne 4) { throw "Esperava 2 notas e 2 cancelamentos assinados, achei $($arquivos.Count)" }
 foreach ($a in $arquivos) {
     $texto = [IO.File]::ReadAllText($a.FullName, [Text.Encoding]::UTF8)
     foreach ($espacos in $true, $false) {
         if (-not (Conferir $texto $espacos)) { throw "$($a.Name): assinatura recusada" }
-        if (Conferir ($texto.Replace('<nDPS>', '<nDPS>9')) $espacos) { throw "$($a.Name): aceitou nota adulterada" }
+        if (Conferir ($texto.Replace('<nDPS>', '<nDPS>9').Replace('<xMotivo>', '<xMotivo>9')) $espacos) { throw "$($a.Name): aceitou nota adulterada" }
     }
-    Write-Host "$($a.Name): assinatura aceita pelo .NET, e recusada quando a nota muda"
+    Write-Host "$($a.Name): assinatura aceita pelo .NET, e recusada quando o texto muda"
 }

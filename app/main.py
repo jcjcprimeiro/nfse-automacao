@@ -7,6 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,12 +17,13 @@ from pydantic import BaseModel
 
 from comum import cnpj_valido, cpf_valido
 
-from . import acesso, arquivos, cadastro, config, configuracao, danfse, dps, emissores, fila, tabelas
+from . import acesso, arquivos, cadastro, cancelamento, config, configuracao, danfse, dps, emissores, fila, tabelas
 from .certificados import CofreCertificados
-from .modelos import Endereco, Pedido, Prestador, Retencoes, Servico, Status
+from .modelos import Cancelamento, Endereco, Pedido, Prestador, Retencoes, Servico, Status
 from .whatsapp import webhook
 
 log = logging.getLogger("nfse")
+CANCELANDO: set[int] = set()  # notas com o cancelamento a caminho do governo agora
 ROBO: dict = {}  # robo.py grava aqui se o WhatsApp está chegando; o painel mostra para a equipe
 app = FastAPI(title="Emissão de NFS-e - Excelência Contábil (teste)")
 app.include_router(webhook.router)
@@ -76,7 +78,7 @@ class Aprovacao(BaseModel):
 
 class EmissaoManual(BaseModel):
     funcionario: str
-    chave: str = ""  # chave de acesso de 50 dígitos; vazia se o município não usa o padrão nacional
+    chave: str = ""  # chave de acesso, 50 letras e números; vazia se o município não usa o padrão nacional
     pdf_b64: str = ""  # PDF baixado do portal, para o robô mandar junto
 
 
@@ -113,6 +115,15 @@ class Arquivo(BaseModel):
 
 class Devolucao(BaseModel):
     motivo: str
+
+
+class PedidoCancelamento(BaseModel):
+    funcionario: str
+    codigo: Literal["1", "2", "9"]  # erro na emissão, serviço não prestado, outros
+    justificativa: str
+    confirmacao: str = ""
+    no_portal: bool = False  # já foi cancelada no Emissor Nacional: só marca aqui
+    avisar: bool = True
 
 
 @app.post("/pedidos", response_model=Pedido)
@@ -267,23 +278,27 @@ def aprovar(id: int, a: Aprovacao):
 
 def _montar_pdf(p: Pedido) -> None:
     """PDF oficial a partir do XML que o governo devolveu. Se falhar, a nota vale do mesmo jeito e o painel avisa."""
-    if p.status != Status.emitida or p.tem_pdf or not p.xml_nfse or p.ambiente == "simulado":
+    cancelada = p.status == Status.cancelada
+    if not (cancelada or p.status == Status.emitida) or p.tem_pdf or not p.xml_nfse or p.ambiente == "simulado":
         return
     try:
-        arquivos.guardar_pdf(p.id, danfse.gerar(p.xml_nfse))
+        arquivos.guardar_pdf(p.id, danfse.gerar(p.xml_nfse, cancelada))
         p.tem_pdf = True
         fila.salvar(p)
     except Exception:
         log.exception("O PDF do pedido %s não foi montado", p.id)
 
 
+CHAVE = re.compile(r"\d{9}[0-9A-Z]{14}\d{22}[0-9A-Z]{4}\d")  # TSChaveNFSe do leiaute 1.02: tem letras no meio e no fim
+
+
 @app.post("/pedidos/{id}/registrar", response_model=Pedido)
 def registrar(id: int, e: EmissaoManual):
     """A equipe já emitiu a nota no portal: guarda a chave e avisa o cliente."""
     p = _pegar(id)
-    chave = re.sub(r"\s", "", e.chave)
-    if chave and not re.fullmatch(r"\d{50}", chave):
-        raise HTTPException(422, "A chave de acesso tem 50 números. Confira ou deixe em branco.")
+    chave = re.sub(r"\s", "", e.chave).upper()
+    if chave and not CHAVE.fullmatch(chave):
+        raise HTTPException(422, "A chave de acesso tem 50 letras e números. Confira ou deixe em branco.")
     with fila.TRAVA:
         _exigir_aguardando(p, ou_erro=True)
         if e.pdf_b64:
@@ -292,6 +307,43 @@ def registrar(id: int, e: EmissaoManual):
         p.teste, p.motivo, p.xml_nfse, p.ambiente = False, None, None, None
         fila.salvar(p)
     return _avisar(p)
+
+
+@app.post("/pedidos/{id}/cancelar", response_model=Pedido)
+def cancelar(id: int, c: PedidoCancelamento):
+    """Cancela a nota no governo. Só vira cancelada aqui depois que ele confirma."""
+    p = _pegar(id)
+    justificativa = dps.texto(c.justificativa, 255)
+    _recusar(len(justificativa) < 15, "Explique o motivo com pelo menos 15 letras. É uma exigência do governo.")
+    _recusar(c.confirmacao.strip().upper() != "CANCELAR", "Para confirmar, escreva CANCELAR.")
+    with fila.TRAVA:  # dois cliques seguidos não mandam dois pedidos
+        if p.status != Status.emitida:
+            raise HTTPException(409, "Só dá para cancelar uma nota emitida.")
+        if id in CANCELANDO:
+            raise HTTPException(409, "O cancelamento desta nota já está a caminho do governo. Espere um instante.")
+        if not p.chave_acesso and not c.no_portal:
+            raise HTTPException(409, "Esta nota está sem a chave de acesso. Cancele no portal e marque que já foi cancelada lá.")
+        CANCELANDO.add(id)
+    try:
+        evento = None
+        if not c.no_portal:
+            p.motivo = cancelamento.DUVIDA  # se o programa parar no meio, é isto que a equipe vai ler
+            fila.salvar(p)
+            evento = cancelamento.cancelar(p, c.codigo, justificativa)
+        p.cancelamento = Cancelamento(codigo=c.codigo, justificativa=justificativa, por=c.funcionario, no_portal=c.no_portal,
+                                      xml=evento)
+        p.status, p.motivo, p.aviso_falhou = Status.cancelada, None, False
+        p.tem_pdf = p.tem_pdf and not p.xml_nfse  # o PDF de antes não diz que foi cancelada: monta outro
+        fila.salvar(p)
+    except Exception as e:
+        log.exception("O pedido %s não foi cancelado", id)
+        p.motivo = cancelamento.explicar(e)
+        fila.salvar(p)
+        raise HTTPException(502, p.motivo)
+    finally:
+        CANCELANDO.discard(id)
+    _montar_pdf(p)
+    return _avisar(p) if c.avisar else p
 
 
 def _guardar_pdf(p: Pedido, b64: str) -> None:

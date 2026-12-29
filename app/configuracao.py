@@ -56,7 +56,7 @@ def serie() -> str:
 
 def testadas() -> int:
     """Notas que a NFS-e Nacional aceitou no ambiente de testes, com certificado de verdade."""
-    return sum(p.ambiente == "producao_restrita" and p.status == Status.emitida for p in fila.PEDIDOS.values())
+    return sum(p.ambiente == "producao_restrita" and p.status in (Status.emitida, Status.cancelada) for p in fila.PEDIDOS.values())
 
 
 @router.get("/configuracao")

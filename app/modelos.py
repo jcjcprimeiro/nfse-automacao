@@ -9,6 +9,7 @@ class Status(str, Enum):
     emitindo = "emitindo"
     emitida = "emitida"
     devolvida = "devolvida"
+    cancelada = "cancelada"
     erro = "erro"
 
 
@@ -58,6 +59,15 @@ class Retencoes(BaseModel):
     contribuicoes: Decimal | None = None  # PIS, COFINS e CSLL somados
 
 
+class Cancelamento(BaseModel):
+    codigo: str  # 1 erro na emissão, 2 serviço não prestado, 9 outros
+    justificativa: str
+    por: str
+    em: datetime = Field(default_factory=datetime.now)
+    no_portal: bool = False  # a equipe cancelou no Emissor Nacional e só marcou aqui
+    xml: str | None = None  # o evento que o governo devolveu
+
+
 class Pedido(BaseModel):
     id: int | None = None
     prestador: Prestador
@@ -93,4 +103,5 @@ class Pedido(BaseModel):
     teste: bool = False  # emitida em simulação ou produção restrita: sem valor fiscal
     ambiente: str | None = None  # onde foi emitida pelo sistema: simulado | producao_restrita | producao
     tem_pdf: bool = False
+    cancelamento: Cancelamento | None = None
     aviso_falhou: bool = False  # a nota saiu, mas a mensagem ao cliente não foi entregue

@@ -50,12 +50,12 @@ class EmissorNacional(Emissor):
     """Assina com o A1 da própria empresa (escolhido pelo CNPJ) e envia à Sefin Nacional."""
 
     def __init__(self, cfg: Config, cofre=None):
-        from .assinatura import assinar_dps
+        from .assinatura import assinar
         from .certificados import CofreCertificados
 
         self.cfg = cfg
         self.cofre = cofre or CofreCertificados.do_ambiente()
-        self._assinar = assinar_dps
+        self._assinar = assinar
 
     def emitir(self, p: Pedido) -> dict:
         from .sefin import ClienteSefin, ErroSefin

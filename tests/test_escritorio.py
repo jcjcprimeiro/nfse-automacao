@@ -306,3 +306,11 @@ def test_sem_pdf_a_nota_continua_valendo_e_a_equipe_manda_o_do_portal(cli, valen
     (_, _, texto), = enviadas()
     assert "9" * 50 in texto and "equipe já envia o PDF" in texto
     assert cli.post(f"/pedidos/{p['id']}/pdf", json={}).status_code == 422
+
+
+def test_chave_de_acesso_pode_ter_letras(cli):
+    cli.post("/clientes", json=EMPRESA)
+    id = cli.post("/notas", json=NOTA).json()["id"]
+    registrar = lambda chave: cli.post(f"/pedidos/{id}/registrar", json={"funcionario": "Ana", "chave": chave})  # noqa: E731
+    assert registrar("3" * 49).status_code == registrar("A" * 50).status_code == 422
+    assert registrar("3" * 45 + " abcd1").json()["chave_acesso"] == "3" * 45 + "ABCD1"

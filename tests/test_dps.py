@@ -61,10 +61,10 @@ def test_nota_completa_passa_no_esquema(fisio):
 
 
 def test_nota_assinada_passa_no_esquema(fisio):
-    from app.assinatura import assinar_dps
+    from app.assinatura import assinar
 
     from .test_assinatura import _cert_teste
-    ESQUEMA.assertValid(etree.fromstring(para_bytes(assinar_dps(montar_dps(fisio, "2"), *_cert_teste()))))
+    ESQUEMA.assertValid(etree.fromstring(para_bytes(assinar(montar_dps(fisio, "2"), *_cert_teste()))))
 
 
 def test_texto_colado_do_word_nao_quebra_a_nota():

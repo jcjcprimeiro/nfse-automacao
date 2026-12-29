@@ -13,15 +13,34 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import httpx
+from lxml import etree
+
+from .dps import NS
 
 
-def empacotar(xml_assinado: bytes) -> dict:
-    return {"dpsXmlGZipB64": base64.b64encode(gzip.compress(xml_assinado)).decode()}
+def empacotar(xml_assinado: bytes, campo: str = "dpsXmlGZipB64") -> dict:
+    return {campo: base64.b64encode(gzip.compress(xml_assinado)).decode()}
 
 
 def desempacotar_nfse(resposta: dict) -> str | None:
     b64 = resposta.get("nfseXmlGZipB64")
     return gzip.decompress(base64.b64decode(b64)).decode() if b64 else None
+
+
+def achar_cancelamento(resposta, chave: str) -> str | None:
+    """XML do evento de cancelamento desta nota, em qualquer campo: o manual não diz o nome dele na resposta."""
+    if isinstance(resposta, (dict, list)):
+        itens = resposta.values() if isinstance(resposta, dict) else resposta
+        return next((xml for item in itens if (xml := achar_cancelamento(item, chave))), None)
+    if not isinstance(resposta, str):
+        return None
+    try:
+        xml = gzip.decompress(base64.b64decode(resposta)).decode() if resposta.startswith("H4sI") else resposta
+        raiz = etree.fromstring(xml.encode(), etree.XMLParser(resolve_entities=False, no_network=True))
+    except (ValueError, OSError, EOFError, etree.XMLSyntaxError):
+        return None
+    achou = raiz.tag == f"{{{NS}}}evento" and raiz.find(f".//{{{NS}}}e101101") is not None
+    return xml if achou and raiz.findtext(f".//{{{NS}}}chNFSe") == chave else None
 
 
 class ClienteSefin:
@@ -40,16 +59,20 @@ class ClienteSefin:
         return self._ler(r)
 
     @staticmethod
-    def _ler(r: httpx.Response) -> dict:
+    def _corpo(r: httpx.Response) -> dict:
         try:
             corpo = r.json() if r.content else {}
-        except ValueError:  # página de erro no lugar da resposta: não dá para saber se a nota saiu
+        except ValueError:  # página de erro no lugar da resposta: não dá para saber se passou
             r.raise_for_status()
             raise httpx.DecodingError("resposta ilegível")
         if r.status_code >= 500 and not (corpo.get("erros") or corpo.get("erro")):
             r.raise_for_status()
         if r.status_code >= 400:
             raise ErroSefin(r.status_code, corpo)
+        return corpo
+
+    def _ler(self, r: httpx.Response) -> dict:
+        corpo = self._corpo(r)
         return {"chave": corpo.get("chaveAcesso"), "xml": desempacotar_nfse(corpo), "bruto": corpo}
 
     def consultar(self, chave: str) -> dict:
@@ -58,15 +81,35 @@ class ClienteSefin:
     def chave_da_dps(self, id_dps: str) -> str | None:
         """Se esta DPS já virou nota, devolve a chave. Use antes de enviar, para não duplicar."""
         r = self.http.get(f"/dps/{id_dps.removeprefix('DPS')}")  # a consulta pede só os 42 números (E2400)
-        try:
-            self.hora = parsedate_to_datetime(r.headers["date"])
-        except (KeyError, ValueError):
-            self.hora = None
+        self._anotar_hora(r)
         if r.status_code >= 500:
             r.raise_for_status()
         if r.status_code >= 400:  # não achou, ou não quis dizer: enviar é seguro, a Sefin recusa número repetido (E0014)
             return None
         return self._ler(r)["chave"]
+
+
+    def _anotar_hora(self, r: httpx.Response) -> None:
+        try:
+            self.hora = parsedate_to_datetime(r.headers["date"])
+        except (KeyError, ValueError):
+            self.hora = None
+
+    def cancelar(self, chave: str, xml_assinado: bytes) -> str:
+        """Registra o cancelamento e devolve o XML do evento. Sem ele em mãos, não dá para dizer que cancelou."""
+        r = self.http.post(f"/nfse/{chave}/eventos", json=empacotar(xml_assinado, "pedidoRegistroEventoXmlGZipB64"))
+        if not (evento := achar_cancelamento(self._corpo(r), chave)):
+            raise httpx.DecodingError("a resposta veio sem o evento")
+        return evento
+
+    def cancelamento(self, chave: str) -> str | None:
+        """XML do cancelamento, se a nota já foi cancelada. Se o governo não souber dizer, None: pedir de novo não duplica."""
+        r = self.http.get(f"/nfse/{chave}/eventos/101101/1")
+        self._anotar_hora(r)
+        try:
+            return achar_cancelamento(r.json(), chave) if r.is_success else None
+        except ValueError:
+            return None
 
 
 class ErroSefin(Exception):

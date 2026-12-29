@@ -200,7 +200,7 @@ CONSULTA = "https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave="
 
 def avisar_emissao(p: Pedido) -> None:
     tel = p.telefone_whatsapp
-    if not tel or (p.origem != "whatsapp" and p.status.value != "emitida"):
+    if not tel or (p.origem != "whatsapp" and p.status.value not in ("emitida", "cancelada")):
         return
     if p.status.value == "emitida":
         pdf = arquivos.ler_pdf(p.id) if p.tem_pdf else None
@@ -222,6 +222,14 @@ def avisar_emissao(p: Pedido) -> None:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.pdf", pdf, "application/pdf")
         if p.xml_nfse and p.prestador.enviar_xml:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
+    elif p.status.value == "cancelada":
+        if p.teste and p.origem != "whatsapp":
+            return
+        canal().enviar_texto(tel, f"{'TESTE, sem valor fiscal: a' if p.teste else 'A'} nota fiscal do pedido nº {p.id} foi "
+                                  f"cancelada e não vale mais.\n{p.prestador.razao_social} para {p.tomador_nome}, "
+                                  f"{conversa._reais(p.valor)}.")
+        if p.tem_pdf and p.xml_nfse and (pdf := arquivos.ler_pdf(p.id)):  # o que a equipe subiu não tem a marca CANCELADA
+            canal().enviar_documento(tel, f"{'TESTE' if p.teste else 'NFS-e'}-{p.id}-CANCELADA.pdf", pdf, "application/pdf")
     elif p.status.value == "devolvida":
         canal().enviar_texto(tel, f"Não foi possível emitir a nota do pedido nº {p.id}: {p.motivo}. "
                                   "A equipe vai entrar em contato.")
