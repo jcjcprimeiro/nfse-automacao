@@ -36,7 +36,10 @@
     try {
         if ((Test-Path $python) -and (Test-Path "$pasta\robo.py")) {
             Write-Host 'Desligando o robô para atualizar...'
-            Push-Location $pasta; & $python robo.py parar; Pop-Location
+            Push-Location $pasta
+            & $python robo.py pausar | Out-Null  # mantém o endereço na internet; a versão antiga não conhece
+            if ($LASTEXITCODE -ne 0) { & $python robo.py parar }
+            Pop-Location
         }
 
         Write-Host '1 de 4. Baixando o programa...'
@@ -59,6 +62,8 @@
             Write-Host '4 de 4. Baixando o túnel da Cloudflare...'
             New-Item -ItemType Directory -Force "$pasta\ferramentas" | Out-Null
             Baixar $cfUrl "$temp\cloudflared.exe" $cfSha
+            Get-Process cloudflared -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $cf } | Stop-Process -Force
+            Start-Sleep 1
             Move-Item "$temp\cloudflared.exe" $cf -Force
         }
 

@@ -109,6 +109,9 @@ class TunelFalso:
     def __init__(self):
         self.url, self.vivo, self.ligado, self.aberturas = "", False, False, 0
 
+    def conferir(self):
+        pass
+
     @property
     def pronto(self):
         return self.vivo and self.ligado
@@ -125,10 +128,10 @@ def test_robo_recadastra_quando_o_tunel_cai(pasta, monkeypatch):
     (pasta / ".env").write_text(LIGADO, encoding="utf-8")
     relogio = [1000.0]
     monkeypatch.setattr(robo.time, "monotonic", lambda: relogio[0])
-    respostas, cadastros, no_ar = ["must resolve only", None, None], [], [True]
+    respostas, cadastros, no_ar, internet = ["must resolve only", None, None], [], [True], [True]
     monkeypatch.setattr(ensaio, "cadastrar_webhook", lambda cfg, url: (cadastros.append(url), respostas.pop(0))[1])
     monkeypatch.setattr(robo, "responde", lambda url: no_ar[0])
-    monkeypatch.setattr(robo, "whatsapp_conectado", lambda cfg: True)
+    monkeypatch.setattr(robo, "whatsapp_conectado", lambda cfg: internet[0])
     r = robo.Robo({})
     r.tunel = TunelFalso()
 
@@ -139,8 +142,16 @@ def test_robo_recadastra_quando_o_tunel_cai(pasta, monkeypatch):
     passar(60)
     assert r.situacao()["ok"] and len(cadastros) == 2 and cadastros[1].startswith("https://t1.")
     passar(120)
-    no_ar[0] = False  # o endereço parou de responder
+    no_ar[0], internet[0] = False, None  # a internet caiu: o túnel volta sozinho, não troca de endereço
+    passar(3600)
+    assert r.tunel.aberturas == 1 and "internet" in r.situacao()["texto"]
+    no_ar[0], internet[0] = True, True
+    passar(120)
+    assert r.situacao()["ok"] and len(cadastros) == 2
+    no_ar[0] = False  # só o endereço parou de responder
     passar(300)
+    assert r.tunel.aberturas == 1
+    passar(420)
     assert r.tunel.aberturas == 2 and cadastros[-1].startswith("https://t2.")
     r.tunel.vivo = False  # o programa do túnel fechou
     respostas.append(None)
@@ -169,3 +180,53 @@ def test_apaga_webhook_ao_mudar_de_computador(pasta, codigo, saiu):
     cfg = {"ZAPI_INSTANCIA": "C", "ZAPI_SECRET_KEY": "S", "ZAPI_WEBHOOK_ID": "w"}
     assert robo.apagar_webhook(cfg, http(httpx.Response(codigo))) is saiu
     assert ("ZAPI_WEBHOOK_ID" in (pasta / ".env").read_text(encoding="utf-8")) is not saiu
+
+
+def test_tunel_de_antes_e_aproveitado(pasta, monkeypatch):
+    """Depois de uma atualização, o robô novo encontra o túnel aberto e não troca de endereço."""
+    (pasta / ".env").write_text(LIGADO, encoding="utf-8")
+    ligado, cadastros = [True], []
+
+    def cloudflared(url, **k):
+        if not ligado[0]:
+            raise httpx.ConnectError("fechado")
+        return httpx.Response(200, json={"hostname": "de-antes.trycloudflare.com"} if "quicktunnel" in url else {})
+    monkeypatch.setattr(robo.httpx, "get", cloudflared)
+    monkeypatch.setattr(robo.subprocess, "Popen", lambda *a, **k: pytest.fail("abriu outro túnel"))
+    monkeypatch.setattr(ensaio, "cadastrar_webhook", lambda cfg, url: cadastros.append(url))
+    r = robo.Robo({})
+    r.volta()
+    assert r.situacao()["ok"] and cadastros[0].startswith("https://de-antes.trycloudflare.com/whatsapp")
+    ligado[0] = False
+    r.tunel.conferir()
+    assert not r.tunel.vivo and not r.tunel.pronto
+
+
+def test_tunel_novo_so_vale_depois_de_ligado(pasta, monkeypatch):
+    monkeypatch.setattr(robo, "WINDOWS", True)
+
+    class Processo:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+    monkeypatch.setattr(robo.subprocess, "Popen", lambda args, **k: Processo())
+    respostas = [httpx.ConnectError("abrindo"), {"hostname": ""}, 503, {"hostname": "a.trycloudflare.com"}, 503,
+                 {"hostname": "a.trycloudflare.com"}, 200]
+
+    def get(url, **k):
+        r = respostas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return httpx.Response(r) if isinstance(r, int) else httpx.Response(200, json=r)
+    monkeypatch.setattr(robo.httpx, "get", get)
+    t = robo.Tunel()
+    t.abrir()
+    prontos = []
+    for _ in range(4):
+        t.conferir()
+        prontos.append(t.pronto)
+    assert prontos == [False, False, False, True] and t.url == "https://a.trycloudflare.com"
+    t.conferir()  # ligado e com o processo na mão, não precisa perguntar mais
+    assert not respostas

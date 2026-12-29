@@ -219,11 +219,12 @@ def main() -> None:
     time.sleep(5)
     assert len(estado()["mensagens"]) == antes
 
-    passo("O robô é derrubado e volta sozinho")
-    cadastros = estado()["cadastros"]
-    pid, = processos("pythonw.exe")
-    matar(pid)
-    assert ate(lambda: estado()["cadastros"] > cadastros, 1800), "não voltou"
+    for nome, fazer in (("Atualizar", instalar), ("Derrubar o robô", lambda: matar(processos("pythonw.exe")[0]))):
+        passo(f"{nome} não troca o endereço na internet")
+        antes = estado()
+        fazer()
+        assert ate(lambda: estado()["cadastros"] > antes["cadastros"], 120), "não voltou"
+        assert estado()["webhook"] == antes["webhook"], "trocou de endereço"
     assert ate(lambda: robo("situacao").returncode == 0, 60)
     assert len(processos("cloudflared.exe")) == 1, "sobrou túnel aberto"
 

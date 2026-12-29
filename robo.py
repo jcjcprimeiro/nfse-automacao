@@ -5,6 +5,7 @@
     robo.py abrir        mostra o painel numa janela própria (e liga o robô, se precisar)
     robo.py situacao     mostra se está tudo funcionando
     robo.py parar        desliga
+    robo.py pausar       desliga para atualizar: o endereço na internet continua o mesmo
     robo.py retirar      desliga de vez neste computador, para o robô ir para outro
 
 Clientes, certificados, WhatsApp e modo de emissão são configurados no painel (app/configuracao.py).
@@ -31,16 +32,18 @@ from dotenv import dotenv_values
 
 import ensaio
 from comum import gravar_env, gravar_privado
-from ensaio import CLIENTES, ENV, RAIZ, RE_TUNEL, perguntar
+from ensaio import CLIENTES, ENV, RAIZ, perguntar
 
 WINDOWS = sys.platform == "win32"
 PORTA = int(os.getenv("ROBO_PORTA", "8000"))
 PORTA_CONTROLE = PORTA + 9  # só um robô por computador; também recebe o pedido de desligar
+PORTA_TUNEL = PORTA + 30008  # onde o cloudflared conta o endereço dele e se está ligado
 DADOS = RAIZ / "dados"
 SITUACAO = DADOS / "situacao.json"
 CLOUDFLARED = RAIZ / "ferramentas" / "cloudflared.exe"
 SEM_JANELA = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 COPIAS_GUARDADAS = 60
+MANTER = b"manter o tunel"  # recado de quem desliga só para atualizar
 log = logging.getLogger("robo")
 
 
@@ -86,44 +89,53 @@ def preparar() -> int:
 # ---------- robô ligado ----------
 
 class Tunel:
-    """Caminho da internet até este computador. O endereço muda a cada vez que o túnel abre."""
+    """Caminho da internet até este computador. O endereço muda a cada vez que o túnel abre, e em 29/12/2026 um novo chegou
+    a levar mais de 20 minutos para valer. Por isso o túnel continua aberto quando o robô cai ou é atualizado."""
 
     def __init__(self) -> None:
-        self.proc: subprocess.Popen | None = None
+        self.proc: subprocess.Popen | None = None  # vazio também quando o túnel é aproveitado de antes
         self.url = ""
         self.ligado = False
+        self.mudo = 0
 
     def abrir(self) -> None:
         self.fechar()
         programa = str(CLOUDFLARED) if WINDOWS else ensaio.cloudflared()
-        self.proc = subprocess.Popen([programa, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORTA}"],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True, encoding="utf-8", errors="replace", **SEM_JANELA)
-        threading.Thread(target=self._ler, args=(self.proc,), daemon=True).start()
+        DADOS.mkdir(exist_ok=True)
+        with open(DADOS / "tunel.log", "wb") as saida:  # em arquivo, e não aqui: o túnel precisa viver sem o robô
+            self.proc = subprocess.Popen([programa, "tunnel", "--no-autoupdate", "--metrics", f"127.0.0.1:{PORTA_TUNEL}",
+                                          "--url", f"http://127.0.0.1:{PORTA}"],
+                                         stdin=subprocess.DEVNULL, stdout=saida, stderr=subprocess.STDOUT, **SEM_JANELA)
 
-    def _ler(self, proc: subprocess.Popen) -> None:
-        for linha in proc.stdout:
-            if proc is not self.proc:
-                return
-            if (m := RE_TUNEL.search(linha)) and "api.trycloudflare" not in m.group(0):
-                self.url = m.group(0)
-            if "Registered tunnel connection" in linha:
-                self.ligado = True
-            if " ERR " in linha:
-                log.warning("Túnel: %s", linha.strip()[:300])
+    def conferir(self) -> None:
+        """Pergunta ao próprio cloudflared o endereço e se ele já se ligou à Cloudflare."""
+        if self.pronto and self.proc:
+            return
+        base = f"http://127.0.0.1:{PORTA_TUNEL}"
+        try:
+            nome = httpx.get(f"{base}/quicktunnel", timeout=5, trust_env=False).json()["hostname"]
+            # Uma vez ligado, continua: se a internet cair, ele volta sozinho com o mesmo endereço.
+            self.ligado = self.ligado or httpx.get(f"{base}/ready", timeout=5, trust_env=False).status_code == 200
+            self.url, self.mudo = f"https://{nome}" if nome else "", 0
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            self.mudo += 1
+            if not self.proc and (isinstance(e, httpx.ConnectError) or self.mudo >= 3):
+                self.url, self.ligado = "", False
 
     @property
     def vivo(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        return self.proc.poll() is None if self.proc else bool(self.url)
 
     @property
     def pronto(self) -> bool:
         return self.vivo and self.ligado and bool(self.url)
 
     def fechar(self) -> None:
-        proc, self.proc, self.url, self.ligado = self.proc, None, "", False
-        if proc and proc.poll() is None:
-            proc.terminate()
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+        elif self.url and not self.proc:
+            fechar_tunel_perdido()
+        self.proc, self.url, self.ligado, self.mudo = None, "", False, 0
 
 
 def responde(url: str) -> bool:
@@ -188,6 +200,10 @@ class Robo:
             return  # sem senha no painel, o túnel nem abre
         if self.cfg["ZAPI_INSTANCIA"] != antes:
             self.cadastrado, self.sem_celular = "", False
+        t.conferir()
+        if t.pronto and not self.aberto_em:
+            log.info("O túnel de antes continua aberto")
+            self.aberto_em = agora
         if not t.pronto:
             self.cadastrado = ""
             if not self.aberto_em:
@@ -223,12 +239,14 @@ class Robo:
             if responde(f"{t.url}/status"):
                 self.falhas, self.provado, self.erro = 0, True, ""
                 return
-            self.falhas += 1
+            # Sem internet (nem a Z-API responde), não adianta trocar: o túnel volta sozinho com o mesmo endereço.
+            self.falhas = self.falhas + 1 if conectado is not None else min(self.falhas + 1, 3)
             # Algumas redes bloqueiam este endereço só para quem está dentro delas, e o robô funciona
-            # mesmo assim. Por isso só reabre se o endereço já tinha respondido antes.
+            # mesmo assim. Por isso só avisa e reabre se o endereço já tinha respondido antes.
             if self.falhas >= 3 and self.provado:
                 self.erro = "A internet caiu ou o endereço parou de responder. Tentando de novo."
-                self.reabrir("o endereço parou de responder")
+                if self.falhas >= 10:
+                    self.reabrir("o endereço parou de responder")
 
     def situacao(self) -> dict:
         texto = self.erro
@@ -247,7 +265,7 @@ def nao_dormir() -> None:
 
 
 def fechar_tunel_perdido() -> None:
-    """Se o robô foi encerrado à força, o cloudflared dele continua aberto. Fecha só o desta pasta."""
+    """Fecha o cloudflared que outra execução do robô deixou aberto. Só o desta pasta."""
     if WINDOWS:
         alvo = str(CLOUDFLARED).replace("'", "''")
         subprocess.run(["powershell", "-NoProfile", "-Command",
@@ -309,18 +327,28 @@ def rodar() -> int:
 
     from app import main as sistema
     parar_agora = threading.Event()
+    fechar_tunel = threading.Event()
 
     def ouvir() -> None:
-        trava.accept()
+        conexao, _ = trava.accept()
+        conexao.settimeout(5)
+        try:
+            recado = conexao.recv(16)
+        except OSError:
+            recado = b""
+        if recado != MANTER:
+            fechar_tunel.set()
         parar_agora.set()
     threading.Thread(target=ouvir, daemon=True).start()
     servidor = uvicorn.Server(uvicorn.Config(sistema.app, host="127.0.0.1", port=PORTA, log_config=None,
                                              access_log=False))
     fio = threading.Thread(target=servidor.run, daemon=True)
     fio.start()
-    fechar_tunel_perdido()
     nao_dormir()
     robo = Robo(cfg)
+    robo.tunel.conferir()
+    if not robo.tunel.url:
+        fechar_tunel_perdido()
     sistema.ROBO["situacao"] = robo.situacao()
     try:
         while not parar_agora.wait(5):
@@ -337,9 +365,11 @@ def rodar() -> int:
         log.info("Desligado a pedido")
         return 0
     except KeyboardInterrupt:
+        fechar_tunel.set()
         return 0
     finally:
-        robo.tunel.fechar()
+        if fechar_tunel.is_set():
+            robo.tunel.fechar()
         SITUACAO.unlink(missing_ok=True)
 
 
@@ -377,9 +407,10 @@ def abrir() -> int:
     return 0
 
 
-def parar() -> int:
+def parar(recado: bytes = b"") -> int:
     try:
-        socket.create_connection(("127.0.0.1", PORTA_CONTROLE), timeout=5).close()
+        with socket.create_connection(("127.0.0.1", PORTA_CONTROLE), timeout=5) as s:
+            s.sendall(recado)
     except OSError:
         print("O robô já estava desligado.")
         return 0
@@ -442,7 +473,7 @@ def retirar() -> int:
 
 
 COMANDOS = {"preparar": preparar, "rodar": rodar, "vigiar": vigiar, "abrir": abrir,
-            "parar": parar, "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(1800)}
+            "parar": parar, "pausar": lambda: parar(MANTER), "retirar": retirar, "situacao": situacao, "esperar": lambda: situacao(1800)}
 
 if __name__ == "__main__":
     comando = COMANDOS.get(sys.argv[1] if len(sys.argv) > 1 else "")
