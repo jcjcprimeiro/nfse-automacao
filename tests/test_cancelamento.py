@@ -166,7 +166,7 @@ def test_resposta_perdida_e_conferida_na_hora(cli, governo, nota):  # noqa: F811
 def test_erro_do_governo_fica_em_duvida_e_a_nova_tentativa_descobre(cli, governo, nota):  # noqa: F811
     governo.respostas = [500]
     p = nota()
-    assert pedir(cli, p).status_code == 502 and p.status == Status.emitida and "não confirmou" in p.motivo
+    assert pedir(cli, p).status_code == 502 and p.status == Status.emitida and "não confirmou" in p.motivo and "erro 500" in p.motivo
     governo.evento = evento(governo.pedidos[0].encode())  # tinha passado
     assert pedir(cli, p).json()["status"] == "cancelada" and p.motivo is None and len(governo.pedidos) == 1
 

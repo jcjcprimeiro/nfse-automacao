@@ -86,6 +86,8 @@ def cancelar(p: Pedido, codigo: str, justificativa: str, cofre: CofreCertificado
 
 def explicar(e: Exception) -> str:
     """O que mostrar à equipe quando não cancelou."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"{DUVIDA} (O sistema do governo respondeu com erro {e.response.status_code}.)"
     if isinstance(e, httpx.HTTPError):
         return DUVIDA
     if isinstance(e, ErroSefin):

@@ -7,6 +7,7 @@ usando o mesmo certificado A1. Confira o nome do campo e as rotas no manual ofic
 import base64
 import gzip
 import json
+import logging
 import tempfile
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -16,6 +17,9 @@ import httpx
 from lxml import etree
 
 from .dps import NS
+
+
+log = logging.getLogger("nfse")
 
 
 def empacotar(xml_assinado: bytes, campo: str = "dpsXmlGZipB64") -> dict:
@@ -98,7 +102,9 @@ class ClienteSefin:
     def cancelar(self, chave: str, xml_assinado: bytes) -> str:
         """Registra o cancelamento e devolve o XML do evento. Sem ele em mãos, não dá para dizer que cancelou."""
         r = self.http.post(f"/nfse/{chave}/eventos", json=empacotar(xml_assinado, "pedidoRegistroEventoXmlGZipB64"))
+        log.info("Cancelamento: a Sefin respondeu %s %s", r.status_code, r.text[:300] if r.is_error else "")
         if not (evento := achar_cancelamento(self._corpo(r), chave)):
+            log.warning("Cancelamento sem o evento na resposta: %s", r.text[:300])
             raise httpx.DecodingError("a resposta veio sem o evento")
         return evento
 
