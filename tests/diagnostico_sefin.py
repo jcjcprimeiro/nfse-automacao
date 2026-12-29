@@ -4,6 +4,7 @@ Mostra quem emitiu o certificado do site e se a conexão passa com os certificad
 e com os do Windows. Sem certificado de cliente, o servidor deve recusar a nota, e é isso que se espera ver.
 """
 import ssl
+from datetime import datetime, timezone
 
 import httpx
 from cryptography import x509
@@ -22,6 +23,7 @@ def tentar(rotulo: str, **opcoes) -> None:
     try:
         r = httpx.get(f"https://{host}{HOSTS[host]}{ROTA}", timeout=30, **opcoes)
         print(f"  {rotulo}: HTTP {r.status_code} {r.text[:160]!r}", flush=True)
+        print(f"  relógio: site {r.headers.get('date')} | aqui {datetime.now(timezone.utc):%H:%M:%S}", flush=True)
     except Exception as e:  # noqa: BLE001  é só um diagnóstico
         print(f"  {rotulo}: {type(e).__name__}: {str(e)[:300]}", flush=True)
 

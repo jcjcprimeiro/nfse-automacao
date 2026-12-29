@@ -2,11 +2,12 @@
 import os
 import random
 from abc import ABC, abstractmethod
+from datetime import datetime, time, timedelta
 
 import httpx
 
 from .config import Config
-from .dps import conferir, id_dps, montar_dps, para_bytes
+from .dps import BRT, conferir, id_dps, montar_dps, para_bytes
 from .modelos import Pedido
 
 # Municípios que emitem pelo padrão nacional. Preencher com a carteira real do escritório
@@ -39,6 +40,12 @@ class EmissorSimulado(Emissor):
         return {"chave": chave, "xml": xml, "simulado": True}
 
 
+def hora_da_nota(p: Pedido, governo: datetime | None, folga: int) -> datetime:
+    """A Sefin recusa nota do futuro (E0008). Vale o relógio dela, com alguns minutos de folga, e não o do computador."""
+    hora = (governo or datetime.now(BRT)).astimezone(BRT) - timedelta(minutes=folga)
+    return max(hora, datetime.combine(p.competencia, time(), BRT))  # logo depois da meia-noite, não volta para ontem
+
+
 class EmissorNacional(Emissor):
     """Assina com o A1 da própria empresa (escolhido pelo CNPJ) e envia à Sefin Nacional."""
 
@@ -56,19 +63,24 @@ class EmissorNacional(Emissor):
         if falta := conferir(p):
             raise RuntimeError(falta)
         chave_pem, cert_pem = self.cofre.carregar(p.prestador.cnpj)  # confere validade e CNPJ
-        dps = montar_dps(p, self.cfg.tp_amb)
         try:
             cliente = ClienteSefin(self.cfg.url_sefin, chave_pem, cert_pem)
             # Se uma tentativa anterior deste pedido passou sem a resposta chegar, busca a nota em vez de emitir outra.
             if chave := cliente.chave_da_dps(id_dps(p)):
                 return {**cliente.consultar(chave), "chave": chave}
-            for algoritmo in ("sha256", "sha1"):
+            hora, folga, algoritmo = cliente.hora, 2, "sha256"
+            while True:
+                dps = montar_dps(p, self.cfg.tp_amb, hora_da_nota(p, hora, folga))
                 try:
                     return cliente.emitir(para_bytes(self._assinar(dps, chave_pem, cert_pem, algoritmo)))
-                except ErroSefin as e:
+                except ErroSefin as e:  # recusada não é nota: mandar de novo, com o mesmo número, não duplica
                     if "E0014" in e.codigos and (chave := cliente.chave_da_dps(id_dps(p))):  # já tinha saído
                         return {**cliente.consultar(chave), "chave": chave}
-                    if algoritmo == "sha1" or "E0714" not in e.codigos:  # recusou a assinatura: tenta a do manual antigo
+                    if "E0714" in e.codigos and algoritmo == "sha256":
+                        algoritmo = "sha1"  # a assinatura do manual antigo
+                    elif "E0008" in e.codigos and folga == 2:
+                        hora, folga = e.hora or hora, 15  # o processamento pode estar atrás do relógio do site
+                    else:
                         raise
         except httpx.HTTPError as e:
             raise SemResposta(f"A NFS-e Nacional não respondeu ({type(e).__name__}). Clique em Tentar de novo: "

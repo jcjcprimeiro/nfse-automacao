@@ -219,6 +219,7 @@ class SefinFalsa:
     """Aceita a nota na segunda vez: na primeira, a internet cai depois do envio."""
     enviados: list = []
     ja_saiu: str | None = None
+    hora = None
 
     def __init__(self, url, chave, cert):
         self.url = url

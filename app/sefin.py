@@ -8,6 +8,8 @@ import base64
 import gzip
 import json
 import tempfile
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import httpx
@@ -23,6 +25,8 @@ def desempacotar_nfse(resposta: dict) -> str | None:
 
 
 class ClienteSefin:
+    hora: datetime | None = None  # a do relógio do governo, na última resposta
+
     def __init__(self, url_base: str, chave_pem: bytes, cert_pem: bytes, timeout: float = 30):
         # O httpx só aceita o certificado em arquivo e o lê ao criar o cliente: depois disso a chave sai do disco.
         # Arquivo fechado antes da leitura, porque o Windows não deixa abrir de novo um que ainda está aberto.
@@ -54,6 +58,10 @@ class ClienteSefin:
     def chave_da_dps(self, id_dps: str) -> str | None:
         """Se esta DPS já virou nota, devolve a chave. Use antes de enviar, para não duplicar."""
         r = self.http.get(f"/dps/{id_dps.removeprefix('DPS')}")  # a consulta pede só os 42 números (E2400)
+        try:
+            self.hora = parsedate_to_datetime(r.headers["date"])
+        except (KeyError, ValueError):
+            self.hora = None
         if r.status_code >= 500:
             r.raise_for_status()
         if r.status_code >= 400:  # não achou, ou não quis dizer: enviar é seguro, a Sefin recusa número repetido (E0014)
@@ -68,6 +76,11 @@ class ErroSefin(Exception):
         erros = erros if isinstance(erros, list) else [erros]
         textos = [" ".join(str(e.get(k) or e.get(k.lower()) or "") for k in ("Codigo", "Descricao", "Complemento")).strip()
                   for e in erros if isinstance(e, dict)]
+        try:  # quando a Sefin processou, no relógio dela
+            hora = datetime.fromisoformat(str(corpo.get("dataHoraProcessamento")))
+            self.hora = hora if hora.tzinfo else hora.replace(tzinfo=timezone(timedelta(hours=-3)))
+        except ValueError:
+            self.hora = None
         self.codigos = [str(e.get("Codigo") or e.get("codigo") or "") for e in erros if isinstance(e, dict)]
         texto = "; ".join(t for t in textos if t) or json.dumps(corpo, ensure_ascii=False)
         super().__init__(f"A NFS-e Nacional recusou ({status}): {texto[:500]}")

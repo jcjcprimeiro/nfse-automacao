@@ -49,6 +49,8 @@ def conferir(p: Pedido) -> str | None:
 
 
 def conferir_campos(p: Pedido) -> str | None:
+    if p.competencia > datetime.now(BRT).date():
+        return "A data do serviço está no futuro. O governo só aceita até o dia de hoje."
     if p.prestador.regime == "simples_nacional" and not p.prestador.aliquota_simples:
         return "Falta a alíquota efetiva do Simples desta empresa."
     r, empresa = p.retencoes, len(so_digitos(p.tomador_documento)) == 14
@@ -91,8 +93,7 @@ def _se_dec(pai, tag, v: Decimal | None) -> None:
 def montar_dps(p: Pedido, tp_amb: str, agora: datetime | None = None) -> etree._Element:
     if p.numero_dps is None:
         raise ValueError("Pedido sem número de DPS")
-    # Um minuto de folga: a Sefin recusa DPS com hora no futuro, e o relógio do computador pode estar adiantado.
-    agora = agora or datetime.now(BRT) - timedelta(minutes=1)
+    agora = (agora or datetime.now(BRT)).astimezone(BRT)
     raiz = etree.Element(f"{{{NS}}}DPS", nsmap={None: NS}, versao=VERSAO)
     inf = _sub(raiz, "infDPS", Id=id_dps(p))
     _sub(inf, "tpAmb", tp_amb)

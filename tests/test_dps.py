@@ -72,9 +72,11 @@ def test_texto_colado_do_word_nao_quebra_a_nota():
     assert texto("a" * 300, 150) == "a" * 150
 
 
-def test_hora_de_emissao_com_folga(fisio):
-    folga = datetime.now(BRT) - datetime.fromisoformat(valido(fisio)("dhEmi"))
-    assert timedelta(seconds=30) < folga < timedelta(minutes=3)
+def test_servico_de_amanha_nao_vai_para_o_governo(fisio):
+    fisio.competencia = datetime.now(BRT).date()
+    assert conferir(fisio) is None
+    fisio.competencia += timedelta(days=1)
+    assert "futuro" in conferir(fisio)
 
 
 def test_regra_do_simples(fisio):
