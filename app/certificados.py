@@ -8,8 +8,8 @@ certificado de outro cliente.
 Onde ficam (no servidor, NUNCA no repositório):
     CERT_A1_PASTA/12345678000190.pfx     o certificado
     CERT_A1_PASTA/12345678000190.senha   a senha, numa linha (arquivo com permissão 600)
-Em produção, troque os arquivos .senha por um gerenciador de segredos (ex.: AWS Secrets
-Manager, Azure Key Vault) implementando `_senha`.
+No Windows a senha fica cifrada para o usuário que instalou (app/protecao.py). Num servidor,
+troque os arquivos .senha por um gerenciador de segredos implementando `_senha`.
 
 Compatibilidade: sem CERT_A1_PASTA, usa o certificado único de CERT_A1_CAMINHO/CERT_A1_SENHA.
 
@@ -24,6 +24,10 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, pkcs12
 from cryptography.x509.oid import NameOID
+
+from comum import cnpj_valido, gravar_privado
+
+from .protecao import cifrar, decifrar
 
 OID_CNPJ = x509.ObjectIdentifier("2.16.76.1.3.3")  # ICP-Brasil: CNPJ da pessoa jurídica
 DIAS_AVISO = 30
@@ -90,7 +94,8 @@ class CofreCertificados:
 
     @classmethod
     def do_ambiente(cls) -> "CofreCertificados":
-        return cls(os.getenv("CERT_A1_PASTA"), os.getenv("CERT_A1_CAMINHO"), os.getenv("CERT_A1_SENHA"))
+        pasta = os.getenv("CERT_A1_PASTA") or (None if os.getenv("CERT_A1_CAMINHO") else "dados/certificados")
+        return cls(pasta, os.getenv("CERT_A1_CAMINHO"), os.getenv("CERT_A1_SENHA"))
 
     def _arquivo(self, cnpj: str) -> Path:
         if self.pasta:
@@ -102,7 +107,7 @@ class CofreCertificados:
     def _senha(self, cnpj: str) -> str | None:
         if self.pasta:
             f = self.pasta / f"{_dig(cnpj)}.senha"
-            return f.read_text().strip() if f.is_file() else None
+            return decifrar(f.read_text(encoding="utf-8").strip()) if f.is_file() else None
         return self.senha_unica
 
     def _abrir(self, cnpj: str):
@@ -115,6 +120,37 @@ class CofreCertificados:
         except ValueError:
             raise ErroCertificado(f"Senha errada ou arquivo inválido no certificado da empresa {_dig(cnpj)}.")
         return arq, chave, cert
+
+    @staticmethod
+    def ler(conteudo: bytes, senha: str) -> dict:
+        """Confere um arquivo A1 antes de guardar: a senha abre, tem chave, é de um CNPJ e não venceu."""
+        try:
+            chave, cert, _ = pkcs12.load_key_and_certificates(conteudo, senha.encode() if senha else None)
+        except ValueError:
+            raise ErroCertificado("Não abriu. Confira se a senha está certa e se o arquivo é o A1 (.pfx ou .p12).")
+        cnpj = cnpj_valido(cnpj_do_certificado(cert) or "") if cert else None
+        if not chave or not cnpj:
+            raise ErroCertificado("Esse arquivo não é um certificado A1 de empresa (e-CNPJ) com a chave dentro.")
+        if cert.not_valid_after_utc < datetime.now(timezone.utc):
+            raise ErroCertificado(f"Esse certificado venceu em {cert.not_valid_after_utc:%d/%m/%Y}.")
+        nome = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        return {"cnpj": cnpj, "titular": nome.rsplit(":", 1)[0].strip(),
+                "validade": cert.not_valid_after_utc.date().isoformat()}
+
+    def guardar(self, conteudo: bytes, senha: str) -> dict:
+        lido = self.ler(conteudo, senha)
+        if not self.pasta:
+            raise ErroCertificado("Defina CERT_A1_PASTA para guardar certificados.")
+        self.pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
+        gravar_privado(self.pasta / f"{lido['cnpj']}.senha", cifrar(senha))
+        pfx = self.pasta / f"{lido['cnpj']}.pfx"
+        pfx.touch(mode=0o600, exist_ok=True)
+        pfx.write_bytes(conteudo)
+        return lido
+
+    def remover(self, cnpj: str) -> None:
+        for fim in ("pfx", "senha"):
+            (self.pasta / f"{_dig(cnpj)}.{fim}").unlink(missing_ok=True)
 
     def info(self, cnpj: str) -> InfoCertificado:
         arq, _, cert = self._abrir(cnpj)

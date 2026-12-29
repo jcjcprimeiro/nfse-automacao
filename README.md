@@ -28,8 +28,8 @@ pessoal, contábil e societário. Funciona em simulação no navegador ou conect
 2. **Aprovação** (`GET /fila`, `POST /pedidos/{id}/aprovar` ou `/devolver`).
 3. **Emissão**: `app/dps.py` monta a DPS, `app/assinatura.py` assina (XMLDSig sem prefixo),
    `app/sefin.py` compacta (GZip + Base64) e envia por mTLS para `POST /nfse`.
-4. **Entrega**: DANFSe em PDF gerado a partir do XML autorizado (a rota oficial de DANFSe foi
-   suspensa; leiaute na NT 008). *A fazer.*
+4. **Entrega**: `app/danfse.py` monta o DANFSe em PDF a partir do XML autorizado e o robô manda no WhatsApp.
+   O governo suspendeu a API do PDF em 03/08/2026; o modelo é o DANFSe v2.1 da NT 008, versão 1.03.01, de 15/12/2026.
 
 ## Canais de pedido
 
@@ -56,7 +56,7 @@ Demonstrações automáticas: [WhatsApp](https://jcjcprimeiro.github.io/nfse-aut
 O cliente escreve "emitir nota" no WhatsApp do escritório e recebe um botão que abre um
 formulário nativo (WhatsApp Flows, definido em `app/whatsapp/flow_pedido_nota.json`, Flow JSON 7.3).
 As respostas chegam ao webhook como `nfm_reply` e viram um pedido na fila. Depois da aprovação,
-a nota volta pela conversa (XML agora; PDF quando o DANFSe estiver pronto).
+a nota volta pela conversa em PDF (e em XML, se o cadastro do cliente pedir).
 
 - O telefone identifica o cliente (`app/cadastro.py`). Número desconhecido vai para atendimento humano.
 - O webhook confere a assinatura `X-Hub-Signature-256` da Meta.
@@ -83,10 +83,12 @@ Preencher `MUNICIPIOS_NACIONAL` com a carteira real.
 
 ## Reforma Tributária (IBS/CBS)
 
-A DPS já leva o grupo `IBSCBS`. Em 2026 o destaque é informativo (CBS 0,9% e IBS 0,1%).
-A partir de 2027 a CBS é cobrada de fato: rever CST, `cClassTrib` e `cIndOp` por serviço e
-acompanhar a troca de leiaute para a DPS 1.02 (NT 009), que está na homologação e teve a
-entrada em produção adiada.
+A DPS sai no leiaute 1.02 (NT 009), o único aceito na produção restrita desde 07/12/2026. Em produção, ele tem
+endereço próprio (`https://sefin.nfse.gov.br/v2`). O grupo `IBSCBS` só vai na nota de quem não é do Simples: para o
+Simples ele passa a ser obrigatório em 2027. Antes disso, ligar em `app/dps.py` e rever CST, `cClassTrib` e `cIndOp`.
+
+Os serviços, as NBS, os municípios e os países vêm das tabelas oficiais, em `app/tabelas_oficiais/` (refeitas por `gerar.py`).
+Os testes validam a DPS contra os esquemas oficiais do governo, em `tests/xsd/`.
 
 ## Rodar
 
@@ -114,13 +116,19 @@ pelo WhatsApp. Serve para teste e piloto.
 
 1. Na Z-API, crie a instância e leia o QR code com o WhatsApp do número.
 2. No `.env`: `WHATSAPP_CANAL=zapi`, `WHATSAPP_MODO=conversa`, `ZAPI_INSTANCIA`, `ZAPI_TOKEN`,
-   `ZAPI_CLIENT_TOKEN` e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
+   `ZAPI_SECRET_KEY` (Z-API Omni) ou `ZAPI_CLIENT_TOKEN` (conta antiga) e uma senha sua em `ZAPI_WEBHOOK_TOKEN`.
 3. Suba o sistema e o túnel (`cloudflared tunnel --url http://localhost:8000`).
-4. Na Z-API, em Webhooks, campo "Ao receber": `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
+4. Na Z-API, em Webhooks, mensagem recebida, formato Z-API: `https://SEU-TUNEL/whatsapp/zapi?token=SUA_SENHA`.
 
 Modo silencioso (padrão com Z-API): o robô ignora quem não está em `clientes.json` e conversa comum.
 Só responde a cliente cadastrado que escreveu "emitir nota" (ou nota, NFS-e) ou que já está no meio
 de um pedido. O resto continua sendo atendido pela equipe no celular, como sempre.
+
+## Ensaio no seu WhatsApp
+
+`bash ensaio.sh` instala tudo, pergunta os dados da Z-API, abre o túnel, cadastra o endereço na Z-API e
+abre o painel. As notas são simuladas. Precisa do Python 3.12 ou 3.13 e de um segundo celular.
+`bash ensaio.sh --outro-celular` inclui mais um celular no papel de cliente.
 
 ## Piloto com emissão manual
 
@@ -132,10 +140,51 @@ emite a nota. No `.env`:
 - `DADOS_ARQUIVO=dados/pedidos.db`: pedidos e numeração sobrevivem a uma reinicialização. Conversas pela
   metade não: o cliente escreve "emitir nota" de novo.
 - `PAINEL_SENHA`: obrigatória para abrir o painel pelo túnel ou servidor. Use sempre HTTPS.
-- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`).
+- `SERVICOS_ARQUIVO=servicos.json`: serviços do menu do robô (modelo em `servicos.exemplo.json`) na demonstração.
+  No escritório instalado, cada cliente tem os próprios serviços, escolhidos no painel.
 
 Notas feitas em simulação ou produção restrita avisam o cliente que são teste, sem valor fiscal.
 Limite atual: se um telefone tiver mais de uma empresa, o robô usa a primeira.
+
+### Instalar no computador do escritório (Windows)
+No PowerShell, sem precisar de administrador:
+
+    irm https://raw.githubusercontent.com/jcjcprimeiro/nfse-automacao/main/windows/instalar.ps1 | iex
+
+O instalador baixa tudo para `%LOCALAPPDATA%\RoboNotas` sem perguntar nada, cria o ícone **Notas Fiscais** na Área de
+Trabalho e abre o painel. Senha, WhatsApp (Z-API), equipe, clientes, certificados A1 e modo de emissão são
+cadastrados no painel, só no próprio computador. Rodar de novo atualiza e mantém tudo.
+
+No cadastro do cliente, o CNPJ traz razão social, cidade, regime e os serviços prováveis pela atividade; a equipe
+confirma o serviço na lista nacional (com a NBS) e preenche a alíquota efetiva do Simples. A nota tem os mesmos campos do
+Emissor Nacional: quem recebe com endereço, serviço, NBS, cidade da prestação, descontos, retenções e informações
+complementares. Pedido recusado pelo governo volta com o motivo e o botão **Corrigir**.
+Quando quem recebe é uma empresa, a equipe precisa responder se o ISS é retido: nada vem marcado, nem no pedido do WhatsApp.
+A conferência mostra também o que sai sempre igual (regime especial, exigibilidade suspensa e benefício municipal).
+
+**Nota com o exterior:** a equipe diz se quem recebe está fora do Brasil e se o serviço foi prestado lá. Aparecem então o
+número fiscal do cliente (NIF), o endereço de fora, a moeda e os outros dados de comércio exterior que o governo exige. A
+equipe responde onde ficou o resultado do serviço: fora do Brasil é exportação, sem ISS; aqui, paga ISS normalmente. O painel
+recusa antes o que o governo recusaria. Pelo WhatsApp, o cliente responde "exterior" e a equipe completa.
+
+Ainda não saem por aqui, e sim pelo portal: serviços que exigem dados de obra ou de evento, ISS retido por intermediário,
+imunidade, benefício municipal e empresas fora do Simples.
+
+O pedido chega pelo WhatsApp ou pelo botão **Emitir nota fiscal**, e só sai depois que alguém aprova. Há três modos:
+pelo portal (a equipe emite no Emissor Nacional e registra a chave e o PDF), automática em teste (produção restrita) e
+automática valendo, que só aparece depois de uma nota de teste aceita. As senhas dos A1 ficam cifradas pelo Windows.
+
+**Cancelar nota** fica dentro de **Ver nota**. Pede o motivo e a palavra CANCELAR, manda o pedido assinado com o A1 para o
+ambiente em que a nota saiu e só marca **Cancelada** depois que o governo confirma. O PDF passa a ter a marca CANCELADA e o
+cliente é avisado no WhatsApp. O prazo e o valor máximo são de cada prefeitura: fora deles, a nota continua valendo e o
+painel manda pedir análise fiscal no Emissor Nacional. O painel ainda não substitui notas nem abre essa análise.
+
+`robo.py` liga com o Windows, mantém o mesmo túnel quando o robô é atualizado ou cai e abre outro se preciso, recadastra o
+endereço na Z-API, avisa no painel se o celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O
+registro fica em `dados/robo.log`, sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
+Só um computador por vez pode ter o robô ligado no mesmo WhatsApp: antes de instalar em outro, use o atalho
+**Mudar de computador**.
+O workflow `instalador do Windows` instala do zero num Windows limpo e testa tudo isso a cada mudança.
 
 ## Certificados A1 (um por empresa)
 
@@ -149,7 +198,6 @@ Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repo
 
 ## Antes de produção
 
-- Validar o XML contra o XSD oficial e conferir rotas e campos no manual da API (gov.br/nfse).
+- Emitir uma nota aceita na produção restrita com o certificado A1 real da empresa.
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
-- Gerar o DANFSe e enviar por e-mail/WhatsApp.
 - Integrar com o ERP do escritório.

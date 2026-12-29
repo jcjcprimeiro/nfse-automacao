@@ -12,6 +12,7 @@ Duas formas de atender (WHATSAPP_MODO):
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 from datetime import date
@@ -19,11 +20,14 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from .. import cadastro, fila
+from comum import fmt_telefone
+
+from .. import arquivos, cadastro, fila
 from ..modelos import Pedido
 from . import conversa
 from .canais import Canal, criar_canal
 
+log = logging.getLogger("nfse")
 router = APIRouter(prefix="/whatsapp")
 _canal: Canal | None = None
 GATILHO = re.compile(r"\b(emitir|emiss[aã]o|nota|nf-?e?|nfs-?e)\b", re.I)
@@ -36,7 +40,7 @@ def canal() -> Canal:
     return _canal
 
 
-def usar_canal(c: Canal) -> None:  # para testes
+def usar_canal(c: Canal | None) -> None:  # testes, ou None para ler de novo as chaves mudadas no painel
     global _canal
     _canal = c
 
@@ -124,6 +128,7 @@ def tratar_mensagem(msg: dict) -> None:
     conversa.limpar_vencidas()
     if silencioso():
         if not empresas:
+            log.warning("Mensagem ignorada: o número com final %s não está em clientes.json", tel[-4:])
             return  # contato que não é cliente: a equipe atende normalmente pelo celular
         if msg.get("type") == "text" and tel not in conversa.SESSOES and not GATILHO.search(texto):
             return  # conversa comum de cliente: não é pedido de nota
@@ -132,8 +137,11 @@ def tratar_mensagem(msg: dict) -> None:
         return  # TODO: encaminhar para atendimento humano
     modo = os.getenv("WHATSAPP_MODO", "formulario")  # formulario (opção A) | conversa (opção B)
     if msg.get("type") == "text" and (modo == "conversa" or not canal().suporta_flow):
+        antes = max(fila.PEDIDOS, default=0)
         for resposta in conversa.responder(tel, msg["text"]["body"], empresas):
             canal().enviar_texto(tel, resposta)
+        for p in [p for i, p in fila.PEDIDOS.items() if i > antes and p.telefone_whatsapp == tel]:
+            avisar_equipe(p)
     elif msg.get("type") == "text":
         if GATILHO.search(msg["text"]["body"]):
             canal().enviar_formulario(
@@ -175,23 +183,53 @@ def pedido_do_formulario(tel: str, r: dict, empresas) -> Pedido | None:
     return p
 
 
-def avisar_emissao(p: Pedido) -> None:
-    if p.origem != "whatsapp" or not p.telefone_whatsapp:
+def avisar_equipe(p: Pedido) -> None:
+    """Pedido novo: manda um WhatsApp para quem emite (AVISO_EQUIPE), se houver."""
+    tel = os.getenv("AVISO_EQUIPE", "")
+    if not tel:
         return
+    try:
+        canal().enviar_texto(tel, f"Novo pedido de nota nº {p.id}, do WhatsApp {fmt_telefone(p.telefone_whatsapp or '')}: "
+                                  f"{p.prestador.razao_social} para {p.tomador_nome}. Está no painel, em Notas fiscais.")
+    except Exception:  # o pedido já está no painel: a falha do aviso não pode atrapalhar o cliente
+        log.exception("Aviso à equipe sobre o pedido %s não foi entregue", p.id)
+
+
+CONSULTA = "https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave="
+
+
+def avisar_emissao(p: Pedido) -> None:
     tel = p.telefone_whatsapp
+    if not tel or (p.origem != "whatsapp" and p.status.value not in ("emitida", "cancelada")):
+        return
     if p.status.value == "emitida":
+        pdf = arquivos.ler_pdf(p.id) if p.tem_pdf else None
         if p.teste:
+            if p.origem != "whatsapp":
+                return  # teste feito pela equipe: o cliente não pediu nada e não deve receber mensagem
             canal().enviar_texto(tel, f"TESTE, sem valor fiscal: o pedido nº {p.id} passou por todo o fluxo. "
                                       "Nenhuma nota de verdade foi emitida.")
-            if p.xml_nfse:
+            if pdf:
+                canal().enviar_documento(tel, f"TESTE-{p.id}.pdf", pdf, "application/pdf")
+            elif p.xml_nfse:
                 canal().enviar_documento(tel, f"TESTE-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
             return
-        chave = f" Chave: {p.chave_acesso}" if p.chave_acesso else ""
-        pdf = "" if p.xml_nfse else " A equipe já envia o PDF por aqui."
-        canal().enviar_texto(tel, f"Sua nota do pedido nº {p.id} foi emitida.{chave}{pdf}")
-        if p.xml_nfse:
+        chave = f"\nChave: {p.chave_acesso}\nPara consultar e baixar: {CONSULTA}{p.chave_acesso}" if p.chave_acesso else ""
+        falta = "" if pdf else "\nA equipe já envia o PDF por aqui."
+        canal().enviar_texto(tel, f"Sua nota fiscal foi emitida (pedido nº {p.id}).\n{p.prestador.razao_social} para "
+                                  f"{p.tomador_nome}.{chave}{falta}")
+        if pdf:
+            canal().enviar_documento(tel, f"NFS-e-{p.id}.pdf", pdf, "application/pdf")
+        if p.xml_nfse and p.prestador.enviar_xml:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
-        # TODO: enviar também o PDF do DANFSe quando a geração estiver pronta
-    elif p.status.value in ("devolvida", "erro"):
+    elif p.status.value == "cancelada":
+        if p.teste and p.origem != "whatsapp":
+            return
+        canal().enviar_texto(tel, f"{'TESTE, sem valor fiscal: a' if p.teste else 'A'} nota fiscal do pedido nº {p.id} foi "
+                                  f"cancelada e não vale mais.\n{p.prestador.razao_social} para {p.tomador_nome}, "
+                                  f"{conversa._reais(p.valor)}.")
+        if p.tem_pdf and p.xml_nfse and (pdf := arquivos.ler_pdf(p.id)):  # o que a equipe subiu não tem a marca CANCELADA
+            canal().enviar_documento(tel, f"{'TESTE' if p.teste else 'NFS-e'}-{p.id}-CANCELADA.pdf", pdf, "application/pdf")
+    elif p.status.value == "devolvida":
         canal().enviar_texto(tel, f"Não foi possível emitir a nota do pedido nº {p.id}: {p.motivo}. "
                                   "A equipe vai entrar em contato.")

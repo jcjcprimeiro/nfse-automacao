@@ -1,0 +1,37 @@
+name: instalador do Windows
+on:
+  push:
+    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, tests/test_assinatura.py, tests/test_danfse.py, tests/test_cancelamento.py, tests/conferir_assinatura.ps1, .github/workflows/windows.yml]
+  workflow_dispatch:
+concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  instalar:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { parte: [painel, tunel] }  # o túnel é real, e o endereço dele às vezes demora minutos para valer
+    timeout-minutes: ${{ matrix.parte == 'painel' && 20 || 100 }}
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install httpx==0.28.1 pytest -r requirements.txt
+      - run: python tests/instalacao_windows.py ${{ github.sha }} ${{ matrix.parte }}
+      - name: Consultas de CNPJ e de CEP na internet (só informa)
+        continue-on-error: true
+        run: python -c "import comum; print(comum.consultar_cnpj('00000000000191')); print(comum.consultar_cep('01001000'))"
+  assinatura:  # o governo confere a assinatura com outro programa: aqui, o .NET do Windows faz esse papel
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env: { PYTHONUTF8: "1", MODO_SIMULADO: sim, ASSINADAS: "${{ github.workspace }}/assinadas" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r requirements.txt
+      - run: mkdir assinadas
+      - run: pytest -q tests/test_assinatura.py tests/test_dps.py tests/test_sefin.py tests/test_danfse.py tests/test_cancelamento.py
+      - shell: powershell
+        run: ./tests/conferir_assinatura.ps1 assinadas

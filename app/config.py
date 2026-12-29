@@ -2,10 +2,11 @@
 import os
 from dataclasses import dataclass
 
-# Confirme as URLs no portal oficial (gov.br/nfse) antes de cada mudança de leiaute.
+# Leiaute 1.02 (NT 009). Confirme em gov.br/nfse > Documentação técnica > APIs antes de cada mudança de leiaute:
+# em dezembro de 2026 o endereço antigo da produção (/SefinNacional) ainda recebe só o 1.01, e o /v2, só o 1.02.
 URLS_SEFIN = {
     "producao_restrita": "https://sefin.producaorestrita.nfse.gov.br/SefinNacional",
-    "producao": "https://sefin.nfse.gov.br/SefinNacional",
+    "producao": "https://sefin.nfse.gov.br/v2",
 }
 TP_AMB = {"producao": "1", "producao_restrita": "2"}
 

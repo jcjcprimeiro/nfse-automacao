@@ -8,5 +8,7 @@ __pycache__/
 saida/
 *.senha
 clientes.json
-servicos.json
+/servicos.json
 dados/
+python/
+ferramentas/

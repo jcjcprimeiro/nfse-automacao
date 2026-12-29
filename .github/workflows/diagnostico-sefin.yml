@@ -1,0 +1,17 @@
+name: diagnóstico da Sefin
+on:
+  push:
+    paths: [tests/diagnostico_sefin.py, .github/workflows/diagnostico-sefin.yml]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  tls:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install httpx==0.28.1 cryptography==44.0.0 truststore
+      - run: python tests/diagnostico_sefin.py
