@@ -342,14 +342,14 @@ def rodar() -> int:
     threading.Thread(target=ouvir, daemon=True).start()
     servidor = uvicorn.Server(uvicorn.Config(sistema.app, host="127.0.0.1", port=PORTA, log_config=None,
                                              access_log=False))
+    robo = Robo(cfg)
+    sistema.ROBO["situacao"] = robo.situacao()  # antes de abrir o painel, que já pergunta por ela
     fio = threading.Thread(target=servidor.run, daemon=True)
     fio.start()
     nao_dormir()
-    robo = Robo(cfg)
     robo.tunel.conferir()
     if not robo.tunel.url:
         fechar_tunel_perdido()
-    sistema.ROBO["situacao"] = robo.situacao()
     try:
         while not parar_agora.wait(5):
             if not fio.is_alive():
