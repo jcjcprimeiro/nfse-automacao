@@ -1,0 +1,28 @@
+name: diagnostico do tunel
+on: { push: { paths: [.github/workflows/diagnostico.yml] } }
+permissions: { contents: read }
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - run: |
+          curl -sSL -o cf https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64; chmod +x cf
+          dig +noall +answer SOA trycloudflare.com; NS=$(dig +short NS trycloudflare.com | head -1); echo "ns $NS"
+          medir() { # numero, espera antes da primeira pergunta aos resolvedores comuns
+            i=$1; ./cf tunnel --no-autoupdate --url http://127.0.0.1:9 > t$i.log 2>&1 &
+            for _ in $(seq 60); do h=$(grep -oE '[a-z0-9-]+\.trycloudflare\.com' t$i.log | grep -v '^api' | head -1); [ -n "$h" ] && break; sleep 1; done
+            t0=$(date +%s); echo "[$i] endereco apos abrir; espera $2 s"; a=; b=; c=; d=
+            for _ in $(seq 400); do
+              t=$(( $(date +%s) - t0 )); [ $t -gt 1500 ] && break
+              [ -z "$a" ] && [ -n "$(dig +short +time=2 +tries=1 @$NS $h)" ] && a=$t && echo "[$i] oficial: $t s"
+              if [ $t -ge $2 ]; then
+                [ -z "$b" ] && [ -n "$(dig +short +time=2 +tries=1 @1.1.1.1 $h)" ] && b=$t && echo "[$i] 1.1.1.1: $t s"
+                [ -z "$c" ] && [ -n "$(dig +short +time=2 +tries=1 @8.8.8.8 $h)" ] && c=$t && echo "[$i] 8.8.8.8: $t s"
+                [ -z "$d" ] && getent hosts $h >/dev/null && d=$t && echo "[$i] sistema: $t s"
+              fi
+              [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && break; sleep 5
+            done
+            echo "[$i] fim oficial=$a cf=$b google=$c sistema=$d"; grep -c "Registered tunnel" t$i.log; dig @$NS $h | grep -E "status|SOA" ; dig @8.8.8.8 $h | grep -E "status|SOA"
+          }
+          medir 1 0 & sleep 3; medir 2 30 & sleep 3; medir 3 90 & sleep 3; medir 4 180 & wait
