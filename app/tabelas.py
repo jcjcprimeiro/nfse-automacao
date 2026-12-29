@@ -1,4 +1,4 @@
-"""Tabelas oficiais usadas na nota: serviços (código de tributação nacional e NBS) e municípios do IBGE.
+"""Tabelas oficiais usadas na nota: serviços (código de tributação nacional e NBS), municípios do IBGE, países e moedas.
 
 Os arquivos ficam em app/tabelas_oficiais e vêm da documentação técnica da NFS-e (gov.br/nfse) e do IBGE.
 """
@@ -68,6 +68,30 @@ def cidade(ibge: str) -> str:
 def ibge(nome: str, uf: str) -> str:
     alvo = simples(f"{nome}/{uf}")
     return next((c for c, n in municipios() if simples(n) == alvo), "")
+
+
+@cache
+def paises() -> list[tuple[str, str]]:
+    """[("US", "Estados Unidos")], sem o Brasil"""
+    return [tuple(p) for p in json.loads((PASTA / "paises.json").read_text(encoding="utf-8"))]
+
+
+@cache
+def _paises() -> dict[str, str]:
+    return dict(paises())
+
+
+def pais(sigla: str) -> str:
+    return _paises().get(sigla, "")
+
+
+# Código de três números do Banco Central, e não a sigla ISO. As mais usadas primeiro.
+MOEDAS = [("220", "Dólar dos Estados Unidos"), ("978", "Euro"), ("540", "Libra esterlina"), ("425", "Franco suíço"),
+          ("165", "Dólar canadense"), ("150", "Dólar australiano"), ("245", "Dólar da Nova Zelândia"), ("470", "Iene"), ("795", "Iuan (China)"),
+          ("706", "Peso argentino"), ("715", "Peso chileno"), ("720", "Peso colombiano"), ("741", "Peso mexicano"), ("745", "Peso uruguaio"),
+          ("450", "Guarani (Paraguai)"), ("660", "Sol (Peru)"), ("030", "Boliviano"), ("070", "Coroa sueca"), ("065", "Coroa norueguesa"),
+          ("055", "Coroa dinamarquesa"), ("145", "Dirham (Emirados Árabes)"), ("880", "Shekel (Israel)"), ("860", "Rupia indiana"),
+          ("785", "Rande (África do Sul)"), ("195", "Dólar de Singapura"), ("205", "Dólar de Hong Kong"), ("790", "Real")]
 
 
 def palavras(txt: str) -> set[str]:

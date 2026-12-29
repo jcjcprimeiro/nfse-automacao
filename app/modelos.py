@@ -1,6 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -21,9 +23,11 @@ class ServicoCliente(BaseModel):
 
 
 class Endereco(BaseModel):
-    cep: str
-    municipio_ibge: str
-    cidade: str = ""  # só para mostrar na tela
+    cep: str  # no exterior, o código postal de lá, com letras se houver
+    municipio_ibge: str = ""  # vazio no exterior
+    cidade: str = ""  # no Brasil é só para mostrar na tela; no exterior vai na nota
+    pais: str = ""  # sigla de duas letras; vazio = Brasil
+    estado: str = ""  # estado, província ou região, só no exterior
     logradouro: str
     numero: str
     complemento: str = ""
@@ -52,11 +56,29 @@ class Servico(BaseModel):
 
 class Retencoes(BaseModel):
     """Valores em R$ que quem recebe a nota retém. A alíquota do ISS só vai na nota quando ele é retido."""
-    iss: bool = False
+    iss: bool | None = None  # None = ninguém respondeu ainda
     aliquota_iss: Decimal | None = None
     inss: Decimal | None = None
     irrf: Decimal | None = None
     contribuicoes: Decimal | None = None  # PIS, COFINS e CSLL somados
+
+
+class ComercioExterior(BaseModel):
+    """Só vai na nota quando quem recebe está fora do Brasil ou o serviço foi prestado lá. Os códigos são os do leiaute."""
+    exportacao: bool  # True = exportação de serviço, sem ISS. Depende de onde o resultado aconteceu: quem decide é a equipe
+    pais_resultado: str = ""
+    modo: Literal["1", "2", "3", "4", "5"] = "1"  # transfronteiriço, consumo no Brasil, viagem de pessoas, consumo no exterior, nos dois
+    vinculo: Literal["0", "1", "2", "3", "4", "5", "6"] = "0"  # 0 = as duas empresas não têm vínculo
+    moeda: str = "220"  # tabela do Banco Central
+    valor_moeda: Decimal = Field(gt=0, max_digits=17, decimal_places=2)
+    fatura: str = Field("", pattern=r"^\d{0,20}$")
+    contrato_cambio: str = Field("", pattern=r"^\d{0,20}$")
+    apoio_prestador: str = Field("01", pattern=r"^0[1-8]$")  # 01 = nenhum mecanismo de apoio
+    apoio_tomador: str = Field("01", pattern=r"^(0[1-9]|1\d|2[0-6])$")
+    bens: Literal["1", "2", "3"] = "1"  # movimentação temporária de bens: não, com DUIMP, com DU-E
+    duimp: str = ""
+    due: str = ""
+    mdic: bool = False  # manda também para a Secretaria de Comércio Exterior
 
 
 class Cancelamento(BaseModel):
@@ -71,7 +93,8 @@ class Cancelamento(BaseModel):
 class Pedido(BaseModel):
     id: int | None = None
     prestador: Prestador
-    tomador_documento: str
+    tomador_documento: str  # CNPJ, CPF ou, no exterior, o número fiscal de lá (NIF). Vazio = falta completar
+    tomador_sem_nif: Literal["", "1", "2"] = ""  # por que não há NIF: 1 dispensado, 2 o país não exige
     tomador_nome: str
     tomador_email: str | None = None
     tomador_telefone: str | None = None
@@ -82,6 +105,8 @@ class Pedido(BaseModel):
     servico: Servico
     municipio_prestacao: str | None = None  # IBGE de onde o serviço foi prestado; vazio = município de quem emite
     cidade_prestacao: str = ""
+    pais_prestacao: str = ""  # só quando o serviço foi prestado fora do Brasil
+    exterior: ComercioExterior | None = None
     valor: Decimal = Field(gt=0)
     desconto_incondicionado: Decimal | None = None
     desconto_condicionado: Decimal | None = None

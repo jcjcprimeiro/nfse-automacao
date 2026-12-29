@@ -12,7 +12,7 @@ from app import danfse
 from app.dps import NS
 from app.modelos import Retencoes
 from tests.nota_autorizada import CHAVE, nfse
-from tests.test_dps import ENDERECO, fisio  # noqa: F401
+from tests.test_dps import ENDERECO, exterior, fisio  # noqa: F401
 
 ESQUEMA = etree.XMLSchema(etree.parse(Path(__file__).parent / "xsd" / "NFSe_v1.02.xsd"))  # oficial, gov.br/nfse
 IBS = ("<IBSCBS><cLocalidadeIncid>3513009</cLocalidadeIncid><xLocalidadeIncid>Cotia</xLocalidadeIncid><valores><vBC>4700.00</vBC>"
@@ -90,6 +90,15 @@ def test_fora_do_simples_mostra_ibs_e_cbs(escrito, pedido):
         assert esperado in t, esperado
     assert "SIMPLES NACIONAL" not in t
     assert t[-1].startswith("Totais Aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: -")
+
+
+def test_nota_para_o_exterior(escrito, fisio):  # noqa: F811
+    exterior(fisio).tomador_documento = "12345678901"  # onze números, mas não é CPF
+    t = escrito(nfse(fisio, "1"))
+    for esperado in ("12345678901", "+12125550100", "Acme Health Inc", "New York / New York / US", "NY 10001", "Exportação de Serviço",
+                     "5th Avenue, 350, Manhattan", "Cotia / SP / BR", "US", "Não Retido"):
+        assert esperado in t, esperado
+    assert "Estados Unidos / US" in escrito(nfse(exterior(fisio, onde="US"), "1"))
 
 
 def test_recusa_o_que_nao_e_nota_autorizada(pedido):

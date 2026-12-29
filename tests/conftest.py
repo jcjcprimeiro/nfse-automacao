@@ -7,7 +7,7 @@ import pytest
 
 os.environ["ENV_ARQUIVO"] = os.path.join(tempfile.mkdtemp(), ".env")  # o painel grava configuração: nunca na real
 
-from app.modelos import Pedido, Prestador, Servico
+from app.modelos import Pedido, Prestador, Retencoes, Servico
 
 
 @pytest.fixture
@@ -20,4 +20,5 @@ def pedido():
         valor=Decimal("4800"),
         competencia=date(2026, 12, 1),
         numero_dps=7,
+        retencoes=Retencoes(iss=False),
     )

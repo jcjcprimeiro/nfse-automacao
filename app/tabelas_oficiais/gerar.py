@@ -1,9 +1,10 @@
-"""Refaz servicos.json e municipios.json quando o governo publicar tabelas novas.
+"""Refaz servicos.json, municipios.json e paises.json quando o governo publicar tabelas novas.
 
-    python app/tabelas_oficiais/gerar.py ANEXO_I.xlsx ANEXO_VIII.xlsx MUNICIPIOS.json
+    python app/tabelas_oficiais/gerar.py ANEXO_I.xlsx ANEXO_VIII.xlsx MUNICIPIOS.json ANEXO_A.xlsx
 
-ANEXO_I: leiaute da DPS (aba MUN.INCID_INFO.SERV_ISSQN). ANEXO_VIII: correlação de serviço e NBS. Os dois ficam em
-gov.br/nfse > Biblioteca > Documentação técnica (usados aqui: Anexo I v1.02 de 10/12/2026 e Anexo VIII v1.02.00).
+ANEXO_I: leiaute da DPS (aba MUN.INCID_INFO.SERV_ISSQN). ANEXO_VIII: correlação de serviço e NBS. ANEXO_A: países (aba
+TAB.PAÍS_ISO2). Os três ficam em gov.br/nfse > Biblioteca > Documentação técnica (usados aqui: Anexo I v1.02 de
+10/12/2026, Anexo VIII v1.02.00 e Anexo A v1.00 de 10/12/2025).
 MUNICIPIOS: servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado. Precisa do pacote openpyxl.
 """
 import json
@@ -40,6 +41,8 @@ def servicos(anexo1: str, anexo8: str) -> list[dict]:
             s["extra"] = EXTRA[r[6]]  # a nota pede também os dados da obra ou do evento
         if str(r[4]).strip() not in ("-", "None"):
             s["iss_do_tomador"] = True  # o ISS é da cidade de quem recebe: o endereço dele é obrigatório
+        if str(r[3]).strip() not in ("-", "None"):
+            s["iss_no_local"] = True  # o ISS é da cidade onde o serviço foi prestado
         saida.append(s)
     return saida
 
@@ -47,6 +50,11 @@ def servicos(anexo1: str, anexo8: str) -> list[dict]:
 def municipios(arq: str) -> list[list[str]]:
     return sorted(([str(m["municipio-id"]), f"{m['municipio-nome']}/{m['UF-sigla']}"]
                    for m in json.loads(Path(arq).read_text(encoding="utf-8"))), key=lambda m: m[1])
+
+
+def paises(anexo_a: str) -> list[list[str]]:
+    linhas = openpyxl.load_workbook(anexo_a, data_only=True)["TAB.PAÍS_ISO2"].iter_rows(min_row=2, max_col=2, values_only=True)
+    return sorted(([c, texto(n)] for c, n in linhas if c and c not in ("BR", "ZZ")), key=lambda p: p[1])  # ZZ = sem informação
 
 
 def gravar(nome: str, linhas: list) -> None:
@@ -58,3 +66,4 @@ def gravar(nome: str, linhas: list) -> None:
 if __name__ == "__main__":
     gravar("servicos.json", servicos(sys.argv[1], sys.argv[2]))
     gravar("municipios.json", municipios(sys.argv[3]))
+    gravar("paises.json", paises(sys.argv[4]))

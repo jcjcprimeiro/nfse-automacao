@@ -19,7 +19,7 @@ from comum import cnpj_valido, cpf_valido
 
 from . import acesso, arquivos, cadastro, cancelamento, config, configuracao, danfse, dps, emissores, fila, tabelas
 from .certificados import CofreCertificados
-from .modelos import Cancelamento, Endereco, Pedido, Prestador, Retencoes, Servico, Status
+from .modelos import Cancelamento, ComercioExterior, Endereco, Pedido, Prestador, Retencoes, Servico, Status
 from .whatsapp import webhook
 
 log = logging.getLogger("nfse")
@@ -74,6 +74,7 @@ def certificados():
 
 class Aprovacao(BaseModel):
     funcionario: str
+    iss_nao_retido: bool = False  # resposta dada na conferência, quando o pedido chegou sem ela
 
 
 class EmissaoManual(BaseModel):
@@ -87,7 +88,8 @@ class NotaDoPainel(BaseModel):
     telefone: str
     cnpj: str
     aliquota_simples: str = ""  # só quando falta no cadastro; fica salva lá
-    tomador_documento: str
+    tomador_documento: str = ""
+    tomador_sem_nif: Literal["", "1", "2"] = ""
     tomador_nome: str
     tomador_email: str = ""
     tomador_telefone: str = ""
@@ -96,6 +98,8 @@ class NotaDoPainel(BaseModel):
     servico: str
     nbs: str = ""
     municipio_prestacao: str = ""  # vazio = cidade da empresa que emite
+    pais_prestacao: str = ""
+    exterior: ComercioExterior | None = None
     descricao: str
     info_complementar: str = ""
     documento_tecnico: str = ""
@@ -141,24 +145,39 @@ def _montar(n: NotaDoPainel) -> Pedido:
                     if re.sub(r"\D", "", e.cnpj) == re.sub(r"\D", "", n.cnpj)), None)
     if not empresa:
         raise HTTPException(404, "Essa empresa não está mais em Clientes.")
-    doc = cnpj_valido(n.tomador_documento) or cpf_valido(n.tomador_documento)
-    _recusar(not doc, "O CNPJ ou CPF de quem recebe a nota está inválido.")
-    _recusar(doc == re.sub(r"\D", "", empresa.cnpj), "Quem recebe não pode ser a própria empresa que emite a nota.")
+    e = n.tomador_endereco
+    if fora := bool(e and e.pais):
+        doc = dps.texto(n.tomador_documento, 40)
+        _recusar(not doc and not n.tomador_sem_nif, "Preencha o número fiscal de quem recebe (NIF) ou diga por que não há.")
+    else:
+        doc = cnpj_valido(n.tomador_documento) or cpf_valido(n.tomador_documento)
+        _recusar(not doc, "O CNPJ ou CPF de quem recebe a nota está inválido.")
+        _recusar(doc == re.sub(r"\D", "", empresa.cnpj), "Quem recebe não pode ser a própria empresa que emite a nota.")
     _recusar(len(n.tomador_nome.strip()) < 2, "Preencha o nome de quem recebe.")
     _recusar(not n.descricao.strip(), "Escreva a descrição do serviço.")
     _recusar(n.valor <= 0, "Informe um valor maior que zero.")
+    fone = re.sub(r"\D", "", n.tomador_telefone)
+    _recusar(bool(fone) and not 6 <= len(fone) <= 20, "O telefone de quem recebe está incompleto.")
     descontos = (n.desconto_incondicionado or 0) + (n.desconto_condicionado or 0)
     _recusar(descontos < 0 or descontos >= n.valor, "Os descontos precisam ser menores que o valor do serviço.")
-    onde = n.municipio_prestacao or empresa.municipio_ibge
-    _recusar(not tabelas.cidade(onde), "Escolha na lista a cidade onde o serviço foi prestado.")
-    e = n.tomador_endereco
-    _recusar(bool(e) and (not re.fullmatch(r"\d{8}", e.cep) or not tabelas.cidade(e.municipio_ibge)
+    onde = "" if n.pais_prestacao else n.municipio_prestacao or empresa.municipio_ibge
+    _recusar(not (tabelas.pais(n.pais_prestacao) if n.pais_prestacao else tabelas.cidade(onde)),
+             "Escolha na lista onde o serviço foi prestado.")
+    _recusar(fora and not (tabelas.pais(e.pais) and all(v.strip() for v in (e.cep, e.cidade, e.estado, e.logradouro, e.numero, e.bairro))),
+             "O endereço de quem recebe está incompleto. No exterior o governo exige todos os campos, menos o complemento.")
+    _recusar(bool(e) and not fora and (not re.fullmatch(r"\d{8}", e.cep) or not tabelas.cidade(e.municipio_ibge)
                           or not (e.logradouro.strip() and e.numero.strip() and e.bairro.strip())),
              "O endereço de quem recebe está incompleto. Preencha CEP, rua, número, bairro e cidade, ou deixe tudo em branco.")
     try:
         servico, = cadastro.conferir_servicos([{"codigo": n.servico, "nbs": n.nbs}])
     except ValueError as erro:
         raise HTTPException(422, str(erro))
+    x = n.exterior if fora or n.pais_prestacao else None
+    if x:
+        _recusar(x.moeda not in dict(tabelas.MOEDAS), "Escolha a moeda na lista.")
+        resultado = "" if not x.exportacao or n.pais_prestacao else x.pais_resultado
+        _recusar(bool(resultado) and not tabelas.pais(resultado), "Escolha na lista o país onde ficou o resultado do serviço.")
+        x = x.model_copy(update={"pais_resultado": resultado, "duimp": x.duimp.strip().upper(), "due": x.due.strip().upper()})
     aliquota = empresa.aliquota_simples or configuracao.percentual(n.aliquota_simples, "Alíquota do Simples")
     _recusar(empresa.regime == "simples_nacional" and not aliquota,
              "Preencha a alíquota efetiva do Simples desta empresa.")
@@ -167,14 +186,15 @@ def _montar(n: NotaDoPainel) -> Pedido:
         servico = antigo.model_copy(update={"nbs": servico.nbs or antigo.nbs})
     oficial = cadastro.SERVICOS.get(servico.codigo)
     p = Pedido(
-        prestador=empresa.model_copy(update={"aliquota_simples": aliquota}), tomador_documento=doc, tomador_nome=n.tomador_nome.strip(),
-        tomador_email=n.tomador_email.strip() or None, tomador_telefone=re.sub(r"\D", "", n.tomador_telefone) or None,
-        tomador_im=n.tomador_im.strip() or None,
-        tomador_endereco=e and e.model_copy(update={"cidade": tabelas.cidade(e.municipio_ibge)}),
+        prestador=empresa.model_copy(update={"aliquota_simples": aliquota}), tomador_documento=doc,
+        tomador_sem_nif=n.tomador_sem_nif if fora and not doc else "", tomador_nome=n.tomador_nome.strip(),
+        tomador_email=n.tomador_email.strip() or None, tomador_telefone=fone or None,
+        tomador_im=None if fora else n.tomador_im.strip() or None,
+        tomador_endereco=e and e.model_copy(update={"municipio_ibge": ""} if fora else {"cidade": tabelas.cidade(e.municipio_ibge), "estado": ""}),
         origem="painel", telefone_whatsapp=n.telefone if n.avisar else None,
         servico=Servico(codigo_trib_nacional=servico.codigo, nome=servico.nome, nbs=servico.nbs,
                         descricao=n.descricao.strip(), aliquota_iss=oficial.aliquota_iss if oficial else Decimal(0)),
-        municipio_prestacao=onde, cidade_prestacao=tabelas.cidade(onde), valor=n.valor,
+        municipio_prestacao=onde or None, cidade_prestacao=tabelas.cidade(onde), pais_prestacao=n.pais_prestacao, exterior=x, valor=n.valor,
         desconto_incondicionado=n.desconto_incondicionado or None, desconto_condicionado=n.desconto_condicionado or None,
         retencoes=n.retencoes, info_complementar=n.info_complementar.strip(), documento_tecnico=n.documento_tecnico.strip(),
         documento_referencia=n.documento_referencia.strip(), pedido_compra=n.pedido_compra.strip(), competencia=n.competencia)
@@ -254,6 +274,8 @@ def aprovar(id: int, a: Aprovacao):
         raise HTTPException(409, "Emissão manual: emita a nota no portal e use Registrar nota.")
     with fila.TRAVA:  # dois cliques seguidos não podem emitir duas notas
         _exigir_aguardando(p, ou_erro=True)
+        if p.retencoes.iss is None and (a.iss_nao_retido or not cadastro.escritorio()):
+            p.retencoes.iss = False
         atual = p.model_copy(update={"prestador": _cadastro_atual(p)})
         if cadastro.escritorio() and (falta := dps.conferir(atual)):
             raise HTTPException(409, falta)

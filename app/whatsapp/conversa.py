@@ -21,6 +21,8 @@ RE_DOC = re.compile(r"\b(\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{
 RE_DOC_PONTUADO = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}")
 RE_VALOR = re.compile(r"R\$\s*([\d.]+(?:,\d{1,2})?)|\b([\d.]+(?:,\d{1,2})?)\s*reais", re.I)
 
+RE_EXTERIOR = re.compile(r"\bexterior\b|estrangeir|(fora|outro) d?o? ?(brasil|pa[ií]s)", re.I)
+
 # Tomadores já conhecidos (trocar por consulta ao cadastro ou à Receita).
 TOMADORES = {"08765432000155": "Supermercado Bom Preço Ltda"}
 
@@ -133,8 +135,12 @@ def _guardar(s: Sessao, t: str) -> str | None:
     d = s.dados
     if s.etapa == "tomador_documento":
         doc = _dig(t)
+        if RE_EXTERIOR.search(t) and len(doc) not in (11, 14):
+            d["tomador_documento"] = ""  # a equipe completa o documento e o endereço de lá antes de aprovar
+            return None
         if len(doc) not in (11, 14):
-            return "Esse número não parece um CNPJ (14 dígitos) nem um CPF (11). Pode mandar de novo?"
+            return ("Esse número não parece um CNPJ (14 dígitos) nem um CPF (11). Pode mandar de novo? "
+                    "Se quem recebe está fora do Brasil, responda exterior.")
         if doc == _dig(s.empresa.cnpj):
             return f"Esse é o CNPJ da {s.empresa.razao_social}, que emite a nota. Mande o CNPJ ou CPF de quem vai receber."
         d["tomador_documento"] = doc
@@ -170,7 +176,8 @@ def _proxima(s: Sessao) -> list[str]:
     msgs = []
     if "tomador_documento" not in d:
         s.etapa = "tomador_documento"
-        return msgs + ["Quem vai receber a nota? Mande o CNPJ ou CPF do seu cliente (o tomador)."]
+        return msgs + ["Quem vai receber a nota? Mande o CNPJ ou CPF do seu cliente (o tomador). "
+                       "Se ele está fora do Brasil, responda exterior."]
     if "tomador_nome" not in d:
         if nome := TOMADORES.get(d["tomador_documento"]):
             d["tomador_nome"] = nome
@@ -187,13 +194,13 @@ def _proxima(s: Sessao) -> list[str]:
         return msgs + ["Qual serviço? Responda com o número:\n" + lista]
     if "valor" not in d:
         s.etapa = "valor"
-        return msgs + ["Qual é o valor da nota?"]
+        return msgs + ["Qual é o valor da nota?" if d["tomador_documento"] else "Qual é o valor da nota, em reais?"]
     if "descricao" not in d:
         s.etapa = "descricao"
         return msgs + ["O que deve aparecer na descrição da nota?"]
     s.etapa = "confirmacao"
     sv = d["servico"]
     return msgs + [f"Confira o pedido:\nQuem emite: {s.empresa.razao_social}\n"
-                   f"Quem recebe: {d['tomador_nome']} ({_documento(d['tomador_documento'])})\n"
+                   f"Quem recebe: {d['tomador_nome']} ({_documento(d['tomador_documento']) or 'fora do Brasil'})\n"
                    f"{f'Serviço: {sv.nome}' + chr(10) if sv else ''}Valor: {_reais(d['valor'])}\nDescrição: {d['descricao']}\n\n"
                    "Responda Confirmar ou Corrigir."]

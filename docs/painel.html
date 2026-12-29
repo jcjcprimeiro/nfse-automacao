@@ -186,6 +186,9 @@ dialog.wide{width:min(920px,calc(100% - 24px))}
 .f2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}
 .f2 .sec{grid-column:1/-1;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px}
 .f2 .sec:first-child{border-top:0;margin-top:8px;padding-top:0}
+.f2 .grp{grid-column:1/-1}.f2 .grp .sec{margin-bottom:0}.f2 .grp .sec:first-child{border-top:1px solid var(--line);margin-top:22px;padding-top:16px}
+.fixo{display:block;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}.fixo small{display:block;color:var(--mut);font-size:13px}
+[hidden]{display:none!important}
 .pick{position:relative}.pick .res{top:100%;max-height:260px;z-index:5}
 .srv{border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:10px 12px;margin-top:8px}
 .srv .row{justify-content:space-between;flex-wrap:nowrap}.srv select{margin-top:8px;font-size:14px;min-height:40px}
@@ -404,7 +407,7 @@ const seg=(attr,items,cur)=>`<div class="seg" role="group">${items.map(([v,t,n])
 function dlgHead(t){return `<div class="dh"><h2>${esc(t)}</h2><button class="xb" data-act="fechar" aria-label="Fechar">${ic('x')}</button></div>`}
 function form(titulo,campos,onOk,{ok='Salvar',fechar='Cancelar',wide=false,extra='',intro=''}={}){
   const d=$('#dlg');d.className=wide?'wide':'';
-  const campo=f=>f.sec?`<h3 class="sec">${esc(f.sec)}</h3>`:f.mais?`<details class="mais"${f.abre?' open':''}><summary>${esc(f.mais)}</summary><div class="f2">${f.campos.map(campo).join('')}</div></details>`:f.bloco!=null?`<div style="grid-column:1/-1">${f.bloco}</div>`:`<div style="${f.full?'grid-column:1/-1':''}"><label for="f_${f.id}">${esc(f.label)}</label>${
+  const campo=f=>f.grupo?`<div class="grp" id="g_${f.grupo}"><h3 class="sec">${esc(f.titulo)}</h3><div class="f2">${f.campos.map(campo).join('')}</div></div>`:f.sec?`<h3 class="sec">${esc(f.sec)}</h3>`:f.mais?`<details class="mais"${f.abre?' open':''}><summary>${esc(f.mais)}</summary><div class="f2">${f.campos.map(campo).join('')}</div></details>`:f.bloco!=null?`<div style="grid-column:1/-1">${f.bloco}</div>`:`<div style="${f.full?'grid-column:1/-1':''}"><label for="f_${f.id}">${esc(f.label)}</label>${
     f.type=='select'?`<select id="f_${f.id}" ${f.req?'required':''}>${f.html}</select>`:
     f.type=='textarea'?`<textarea id="f_${f.id}" rows="${f.linhas||3}" ${f.attrs||''}>${esc(f.value)}</textarea>`:
     `<input id="f_${f.id}" type="${f.type||'text'}" value="${esc(f.value??'')}" ${f.req?'required':''} ${f.attrs||''}>`}${f.hint?`<p class="hint">${f.hint}</p>`:''}</div>`;
@@ -783,7 +786,7 @@ addEventListener('claude:export',e=>e.detail?.setRows?.('#main table',S.tarefas.
 const O={cfg:null,clientes:[],tab:null};
 async function syncO(){
   [O.cfg,O.clientes]=await Promise.all([api('/configuracao'),api('/clientes')]);
-  if(!O.tab){const t=await api('/tabelas');O.tab={...t,sv:Object.fromEntries(t.servicos.map(s=>[s.codigo,s])),mun:Object.fromEntries(t.municipios)}}
+  if(!O.tab){const t=await api('/tabelas');O.tab={...t,sv:Object.fromEntries(t.servicos.map(s=>[s.codigo,s])),mun:Object.fromEntries(t.municipios),pn:Object.fromEntries(t.paises),moe:Object.fromEntries(t.moedas)}}
 }
 const post=(path,dados)=>api(path,{method:'POST',body:JSON.stringify(dados)});
 const fone=t=>{t=dig(t).replace(/^55(?=\d{10,11}$)/,'');return t.length>9?`(${t.slice(0,2)}) ${t.slice(2,-4)}-${t.slice(-4)}`:t};
@@ -812,12 +815,28 @@ const fmtServ=c=>String(c||'').replace(/^(\d\d)(\d\d)(\d\d)$/,'$1.$2.$3');
 const curto=s=>s.length>60?s.slice(0,60).replace(/[,\s]+\S*$/,'')+'…':s;
 const fmtCep=c=>dig(c).replace(/^(\d{5})(\d{3})$/,'$1-$2');
 const pct=v=>String(v).replace('.',',');
+/* Listas do leiaute nacional para nota com o exterior. */
+const SEM_NIF={2:'o país não exige',1:'está dispensado'};
+const MODOS={1:'Transfronteiriço (feito daqui, para o cliente lá fora)',2:'Consumo no Brasil (o cliente veio usar o serviço aqui)',3:'Movimento temporário de pessoas (alguém foi prestar o serviço lá)',4:'Consumo no exterior',5:'Consumo no Brasil e no exterior ao mesmo tempo'};
+const VINCULOS=['Sem vínculo','Controlada','Controladora','Coligada','Matriz','Filial ou sucursal','Outro vínculo'];
+const APOIO_P=['Nenhum','ACC, adiantamento sobre contrato de câmbio','ACE, adiantamento sobre cambiais entregues','BNDES-Exim pós-embarque','BNDES-Exim pré-embarque','FGE, Fundo de Garantia à Exportação','PROEX equalização','PROEX financiamento'];
+const APOIO_T=['Nenhum','Administração pública e representação internacional','Aluguel e arrendamento de máquinas, embarcações e aeronaves','Arrendamento de aeronave para transporte aéreo público','Comissão a agentes externos na exportação','Armazenagem, movimentação e transporte de carga no exterior','Eventos FIFA (subsidiária)','Eventos FIFA','Fretes e arrendamento de embarcações ou aeronaves','Material aeronáutico','Promoção de bens no exterior','Promoção de destinos turísticos brasileiros','Promoção do Brasil no exterior','Promoção de serviços no exterior','RECINE','RECOPA','Registro e manutenção de marcas, patentes e cultivares','REICOMP','REIDI','REPENEC','REPES','RETAERO','RETID','Royalties e assistência técnica ou científica','Avaliação da conformidade, acordos da OMC','ZPE'];
+const cod2=l=>l.map((x,i)=>[String(i+1).padStart(2,'0'),x]);
+const BENS={1:'Não',2:'Sim, com declaração de importação (DUIMP)',3:'Sim, com declaração de exportação (DU-E)'};
+const deFora=n=>!!n.bruto.tomador_endereco?.pais;
+const docDe=n=>deFora(n)?n.doc?'NIF '+n.doc:'sem NIF, '+(SEM_NIF[n.bruto.tomador_sem_nif]||'falta informar'):n.doc?fmtDoc(n.doc):'fora do Brasil';
+const foneDe=n=>deFora(n)?'+'+n.bruto.tomador_telefone:fone(n.bruto.tomador_telefone);
+/* Só faz sentido perguntar do ISS retido quando quem recebe é empresa no Brasil e quem emite não é MEI. */
+const podeReter=n=>dig(n.doc).length==14&&!deFora(n)&&(cliDe(n)?.regime||n.bruto.prestador.regime)!='mei'&&!n.bruto.exterior?.exportacao;
+const DICA_ISS='Retido é quando quem recebe desconta o ISS e paga à prefeitura. Depende do serviço e da cidade: na dúvida, confira com o contador.';
+const RETIDO=[['','Escolha…'],['0','Não'],['1','Sim']];
 const nomeServ=n=>n.bruto.servico.nome||O.tab?.sv[n.serv]?.nome||'';
 const cliDe=n=>O.clientes.find(c=>c.cnpj==dig(n.cnpj));
 /* O que ainda impede a nota de sair. Vazio = pode aprovar. */
 function faltaNota(n){
   const c=cliDe(n),f=[];
   if(!n.serv)f.push('o serviço');
+  if(!n.doc&&!n.bruto.tomador_sem_nif)f.push('os dados de quem recebe, fora do Brasil');
   if(c&&c.regime=='simples_nacional'&&!c.aliquota_simples)f.push('a alíquota do Simples');
   return f.join(' e ');
 }
@@ -837,7 +856,7 @@ PV.notas=()=>{
   (SRV.ok&&st.emissao=='manual'&&O.clientes.some(c=>c.certificado?.situacao=='ok')?`<div class="mode" style="--c:#0E6A9E"><div><b>Emitir sozinho, sem entrar no portal</b><span class="sub">Já há cliente com o A1 salvo. A emissão automática em teste usa o A1 e envia ao governo, sem valor fiscal. Depois que uma nota for aceita, dá para emitir valendo.</span></div><button class="btn pri sm" data-act="ofLigarTeste">Ligar emissão automática em teste</button></div>`:'')+
   (em&&SRV.ok?`<div class="mode" style="--c:${em[2]}"><div><b>Emissão: ${em[0].toLowerCase()}</b><span class="sub">${em[1]}</span></div><button class="btn alt sm" data-act="ofEmissao">Mudar</button></div>`:'')+
   seg('fnota',[['aguardando_aprovacao','Para aprovar',c('aguardando_aprovacao')],['emitida','Emitidas',c('emitida')],...(c('cancelada')?[['cancelada','Canceladas',c('cancelada')]]:[]),['devolvida','Devolvidas',c('devolvida')],['erro','Com erro',c('erro')+c('emitindo')],['todas','Todas',ns.length]],fs)+
-  tabela(['WhatsApp','Empresa que emite','Quem recebe','Serviço','Valor','Situação',''],lst.map(n=>{const ft=/aguardando|erro/.test(n.status)&&faltaNota(n);return `<tr><td>${n.tel?`<b style="white-space:nowrap">${fone(n.tel)}</b>`:'<span class="mut">não enviar</span>'}<span class="sub">nº ${n.id} · ${br(n.criado)}<br>${n.origem=='painel'?'criada no painel':'pediu no WhatsApp'}</span></td><td><b>${esc(n.prestador)}</b><span class="sub">${fmtDoc(n.cnpj)}</span></td><td>${esc(n.nome)}<span class="sub">${fmtDoc(n.doc)}</span></td><td>${n.serv?`<b>${esc(curto(nomeServ(n)||n.desc))}</b>`:''}<span class="sub">${esc(n.desc)}</span></td><td><b style="white-space:nowrap">${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&/emitida|cancelada/.test(n.status)?'<span class="sub">teste, sem valor fiscal</span>':''}${n.canc?`<span class="sub">em ${br(n.canc.em)}, por ${esc(n.canc.por)}</span>`:''}${n.falhou?vermelho('O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.'):''}${n.status=='emitida'&&n.xml&&!n.pdf&&!n.teste?vermelho('A nota saiu, mas o PDF não foi montado. Baixe o PDF no portal e mande por aqui.'):''}${ft?vermelho(`Falta ${ft}.`):''}${n.motivo&&!ft?vermelho(esc(n.motivo)):''}</td><td class="act"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;min-width:142px">${acoes(n)}</div></td></tr>`}),
+  tabela(['WhatsApp','Empresa que emite','Quem recebe','Serviço','Valor','Situação',''],lst.map(n=>{const ft=/aguardando|erro/.test(n.status)&&faltaNota(n);return `<tr><td>${n.tel?`<b style="white-space:nowrap">${fone(n.tel)}</b>`:'<span class="mut">não enviar</span>'}<span class="sub">nº ${n.id} · ${br(n.criado)}<br>${n.origem=='painel'?'criada no painel':'pediu no WhatsApp'}</span></td><td><b>${esc(n.prestador)}</b><span class="sub">${fmtDoc(n.cnpj)}</span></td><td>${esc(n.nome)}<span class="sub">${esc(docDe(n))}${deFora(n)?'<br>'+esc(O.tab?.pn[n.bruto.tomador_endereco.pais]||''):''}</span></td><td>${n.serv?`<b>${esc(curto(nomeServ(n)||n.desc))}</b>`:''}<span class="sub">${esc(n.desc)}</span></td><td><b style="white-space:nowrap">${brl(n.valor)}</b></td><td>${bN(n.status)}${n.teste&&/emitida|cancelada/.test(n.status)?'<span class="sub">teste, sem valor fiscal</span>':''}${n.canc?`<span class="sub">em ${br(n.canc.em)}, por ${esc(n.canc.por)}</span>`:''}${n.falhou?vermelho('O aviso não chegou ao cliente. Fale com ele pelo WhatsApp.'):''}${n.status=='emitida'&&n.xml&&!n.pdf&&!n.teste?vermelho('A nota saiu, mas o PDF não foi montado. Baixe o PDF no portal e mande por aqui.'):''}${ft?vermelho(`Falta ${ft}.`):''}${n.motivo&&!ft?vermelho(esc(n.motivo)):''}</td><td class="act"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;min-width:142px">${acoes(n)}</div></td></tr>`}),
     !SRV.ok&&!SRV.erro?'Carregando…':fs=='aguardando_aprovacao'?'Nenhuma nota esperando aprovação. Quando um cliente pedir, ela aparece aqui.':'Nenhuma nota nesta situação.');
 };
 PV.clientes=()=>head('Clientes','Cada cliente fica ligado ao celular dele. Quando esse número escrever “emitir nota fiscal”, o robô já responde em nome da empresa.',`<button class="btn pri" data-act="ofCliente">${ic('plus')}Cadastrar cliente</button>`)+
@@ -889,15 +908,18 @@ const acharServico=q=>{
   const ps=q.split(/\s+/).filter(Boolean),tem=x=>ps.every(p=>x.includes(p));
   return [...t.idx.filter(x=>tem(x[1])),...t.idx.filter(x=>!tem(x[1])&&tem(x[1]+' '+x[2]))].map(([s])=>[s.codigo,s.nome,fmtServ(s.codigo)]);
 };
-/* Cidade: a pessoa vê o nome, e a nota leva o código do IBGE. */
-function cidade(campo,ibge){
-  const el=$('#f_'+campo),t=O.tab;t.cid??=t.municipios.map(m=>[m[0],m[1],norm(m[1])]);
-  const por=c=>{el.dataset.ibge=t.mun[c]?c:'';if(t.mun[c])el.value=t.mun[c]};
-  el.addEventListener('input',()=>{const q=norm(el.value).trim(),x=t.cid.filter(m=>m[2]==q);el.dataset.ibge=x.length==1?x[0][0]:''});
-  busca(campo,q=>[...t.cid.filter(m=>m[2].startsWith(q)),...t.cid.filter(m=>!m[2].startsWith(q)&&m[2].includes(q))].slice(0,30).map(m=>[m[0],m[1]]),por);
-  por(ibge);return por;
+/* Cidade ou país: a pessoa vê o nome, e a nota leva o código. lista = [[código, nome, nome sem acento, apelidos]]. */
+function deLista(campo,lista,nomes,cod){
+  const el=$('#f_'+campo),por=c=>{el.dataset.cod=nomes[c]?c:'';if(nomes[c])el.value=nomes[c]};
+  el.addEventListener('input',()=>{const q=norm(el.value).trim(),x=lista.filter(m=>m[2]==q);el.dataset.cod=x.length==1?x[0][0]:''});
+  const peso=(m,q)=>m[3]?.split(' ').includes(q)?0:m[2].startsWith(q)?1:m[2].includes(q)||m[3]?.includes(q)?2:9;
+  busca(campo,q=>lista.map(m=>[peso(m,q),m]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]).map(([,m])=>[m[0],m[1]]),por);
+  por(cod);return por;
 }
-const ibgeDe=(campo,nome)=>{const el=$('#f_'+campo);if(el.value.trim()&&!el.dataset.ibge)throw new Error(`Escolha na lista ${nome}.`);return el.dataset.ibge||''};
+const cidade=(campo,ibge)=>deLista(campo,O.tab.cid??=O.tab.municipios.map(m=>[...m,norm(m[1])]),O.tab.mun,ibge);
+const APELIDOS={US:'eua usa',GB:'inglaterra escocia uk',NL:'holanda',KR:'coreia do sul',AE:'dubai abu dhabi',CZ:'republica tcheca',IE:'irlanda'};
+const pais=(campo,sigla)=>deLista(campo,O.tab.pai??=O.tab.paises.map(p=>[...p,norm(p[1]),APELIDOS[p[0]]]),O.tab.pn,sigla);
+const codDe=(campo,nome)=>{const el=$('#f_'+campo);if(el.value.trim()&&!el.dataset.cod)throw new Error(`Escolha na lista ${nome}.`);return el.dataset.cod||''};
 /* NBS mais parecida com o nome do serviço. Sem parecida, a equipe escolhe. */
 function nbsDe(cod){
   const s=O.tab.sv[cod];if(!s)return '';if(s.nbs.length==1)return s.nbs[0][0];
@@ -922,7 +944,7 @@ function ofCliente(i){
     ...(c?.certificado?[]:[{sec:'Certificado'},...camposA1(0)]),
     {mais:'Mais opções',abre:!!(x.inscricao_municipal||x.enviar_xml),campos:[{id:'xml',label:'O que o cliente recebe no WhatsApp',type:'select',full:1,html:`<option value="">Só o PDF da nota</option><option value="1" ${x.enviar_xml?'selected':''}>PDF e XML, para quem usa sistema</option>`,hint:'O XML de toda nota fica guardado aqui no painel.'},{id:'im',label:'Inscrição municipal',value:x.inscricao_municipal,full:1,hint:'Preencha só se o Emissor Nacional mostra a inscrição desta empresa. Se ela não estiver lá, o governo recusa a nota.'}]}
   ],async v=>{
-    const ibge=ibgeDe('cid','a cidade da empresa');
+    const ibge=codDe('cid','a cidade da empresa');
     if(v.reg=='simples_nacional'&&!v.aliq){$('#f_aliq').focus();throw new Error('Preencha a alíquota efetiva do Simples.')}
     if(!sv.length){$('#f_novo').focus();throw new Error('Escolha pelo menos um serviço que esta empresa presta.')}
     const a1=c?.certificado?null:await mandarA1(v.cnpj,v.sen);
@@ -948,9 +970,10 @@ function ofCliente(i){
 function ofRemover(i){const c=O.clientes[i];$('#dlg').close();formSrv('Remover '+c.razao_social+'?',[],async()=>{await post('/clientes/remover',{telefone:c.telefone,cnpj:c.cnpj});return 'Cliente removido.'},{ok:'Remover',intro:'O celular dele deixa de pedir nota. As notas já feitas e o certificado continuam guardados.'})}
 function ofCert(i){const c=O.clientes[i];formSrv('Certificado A1',camposA1(1),async v=>{const r=await mandarA1(c.cnpj,v.sen);return `Certificado de ${r.titular} salvo.`},{intro:`${esc(c.razao_social)}, CNPJ ${fmtDoc(c.cnpj)}. O arquivo e a senha ficam salvos só neste computador.`})}
 /* Nota nova, ou a correção de um pedido que ainda não saiu. Os campos seguem o Emissor Nacional: pessoas, serviço e valores. */
-function ofNota(i,id){
+function ofNota(i,id,ja={}){
   if(!O.clientes.length){toast('Cadastre o cliente que vai emitir a nota.');return ofCliente()}
-  const n=id?notas().find(x=>x.id==id):null,p=n?.bruto,e=p?.tomador_endereco,r=p?.retencoes||{},modo=SRV.status?.emissao,em=EMISSAO[modo];
+  const n=id?notas().find(x=>x.id==id):null,p=n?.bruto,e=p?.tomador_endereco,r=p?.retencoes||{},x=p?.exterior,modo=SRV.status?.emissao,em=EMISSAO[modo];
+  const fora=n&&(deFora(n)||!n.doc),iss=ja.iss??(r.iss==null?'':r.iss?'1':'0'),ONDE=[['','No Brasil'],['1','Fora do Brasil']];
   const c0=n?cliDe(n):i!=null?O.clientes[i]:O.clientes.length==1?O.clientes[0]:null,din=v=>v&&Number(v)?Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2}):'';
   let achada=null;
   const reais=(id,label,value,o={})=>({id,label,value:din(value),attrs:'inputmode="decimal" placeholder="0,00"',...o});
@@ -959,49 +982,74 @@ function ofNota(i,id){
     {id:'emi',label:'CNPJ da empresa que emite a nota (ou o nome dela)',value:c0?fmtDoc(c0.cnpj):n?fmtDoc(n.cnpj):'',req:1,full:1,attrs:'autocomplete="off" placeholder="11.222.333/0001-81"',hint:'<span id="emp"></span>'},
     {id:'aliq',label:'Falta a alíquota efetiva do Simples desta empresa (%)',full:1,attrs:'inputmode="decimal" placeholder="6,00"',hint:DICA_ALIQ+' Fica salva em Clientes para as próximas.'},
     {sec:'Quem recebe'},
-    {id:'doc',label:'CNPJ ou CPF',value:n?fmtDoc(n.doc):'',req:1,attrs:'inputmode="numeric" autocomplete="off"',hint:'Com o CNPJ, os dados abaixo vêm sozinhos.'},{id:'nome',label:'Nome ou razão social',value:n?.nome,req:1,attrs:'autocomplete="off"'},
-    {id:'email',label:'E-mail (opcional)',type:'email',value:n?.email},{id:'fone',label:'Telefone (opcional)',value:p?.tomador_telefone?fone(p.tomador_telefone):'',attrs:'inputmode="tel" autocomplete="off"'},
-    {id:'cep',label:'CEP',value:fmtCep(e?.cep),attrs:'inputmode="numeric" autocomplete="off" placeholder="00000-000"',hint:'Para CPF, o endereço é opcional.'},{id:'tcid',label:'Cidade',attrs:'placeholder="Digite e escolha na lista"'},
+    {id:'ond',label:'Onde está quem recebe',type:'select',full:1,html:opts(ONDE,fora?'1':'')},
+    {id:'pais',label:'País',req:1,attrs:'placeholder="Digite e escolha na lista"'},{id:'nif',label:'Número fiscal no país dele (NIF)',value:fora?n.doc:'',attrs:'autocomplete="off" maxlength="40"',hint:'É o CNPJ ou CPF de lá. Nos Estados Unidos, o EIN.'},
+    {id:'snif',label:'Se não tem esse número, por quê?',type:'select',full:1,html:opts([['','Escolha…'],['2','O país não exige'],['1','Está dispensado de ter']],p?.tomador_sem_nif)},
+    {id:'doc',label:'CNPJ ou CPF',value:n&&!fora?fmtDoc(n.doc):'',req:1,attrs:'inputmode="numeric" autocomplete="off"',hint:'Com o CNPJ, os dados abaixo vêm sozinhos.'},{id:'nome',label:'Nome ou razão social',value:n?.nome,req:1,attrs:'autocomplete="off"'},
+    {id:'email',label:'E-mail (opcional)',type:'email',value:n?.email},{id:'fone',label:'Telefone (opcional)',value:p?.tomador_telefone?foneDe(n):'',attrs:'inputmode="tel" autocomplete="off"'},
+    {id:'post',label:'Código postal',value:fora?e?.cep:'',req:1,attrs:'autocomplete="off" maxlength="11"',hint:'O governo exige. Se o país não usa, escreva 0.'},{id:'ecid',label:'Cidade',value:fora?e?.cidade:'',req:1,attrs:'autocomplete="off" maxlength="60"'},
+    {id:'est',label:'Estado, província ou região',value:e?.estado,req:1,attrs:'autocomplete="off" maxlength="60"'},
+    {id:'cep',label:'CEP',value:fora?'':fmtCep(e?.cep),attrs:'inputmode="numeric" autocomplete="off" placeholder="00000-000"',hint:'Para CPF, o endereço é opcional.'},{id:'tcid',label:'Cidade',attrs:'placeholder="Digite e escolha na lista"'},
     {id:'rua',label:'Rua ou avenida',value:e?.logradouro,full:1,attrs:'autocomplete="off"'},
     {id:'num',label:'Número',value:e?.numero,attrs:'autocomplete="off"'},{id:'cpl',label:'Complemento',value:e?.complemento,attrs:'autocomplete="off"'},{id:'bai',label:'Bairro',value:e?.bairro,attrs:'autocomplete="off"'},
     {sec:'Serviço'},
     {id:'serv',label:'Serviço prestado',type:'select',full:1,html:''},
     {id:'outro',label:'Procurar serviço na lista nacional',full:1,attrs:'placeholder="Por exemplo: fisioterapia, limpeza, 04.08.02"',hint:'<span id="sug"></span> O serviço escolhido fica salvo em Clientes.'},
     {id:'nbs',label:'NBS (tipo do serviço na lista brasileira)',type:'select',full:1,html:''},
-    {id:'mun',label:'Cidade onde o serviço foi prestado',req:1},{id:'comp',label:'Data do serviço',type:'date',value:n?n.comp:hoje(),req:1,attrs:`max="${hoje()}"`},
+    {id:'lug',label:'Onde o serviço foi prestado',type:'select',html:opts(ONDE,p?.pais_prestacao?'1':'')},{id:'mun',label:'Cidade onde o serviço foi prestado',req:1},{id:'pser',label:'País onde o serviço foi prestado',req:1,attrs:'placeholder="Digite e escolha na lista"'},{id:'comp',label:'Data do serviço',type:'date',value:n?n.comp:hoje(),req:1,attrs:`max="${hoje()}"`},
     {id:'desc',label:'Descrição que vai na nota',type:'textarea',value:n?.desc,full:1,attrs:'maxlength="2000"'},
+    {grupo:'ext',titulo:'Comércio exterior',campos:[
+      {id:'res',label:'Onde ficou o resultado do serviço?',type:'select',req:1,full:1,html:opts([['','Escolha…'],['1','Fora do Brasil: é exportação, sai sem ISS'],['0','No Brasil: paga ISS normalmente']],x?x.exportacao?'1':'0':''),hint:'<span id="dres"></span>'},
+      {id:'pres',label:'País onde ficou o resultado',req:1,full:1,attrs:'placeholder="Digite e escolha na lista"'},
+      {id:'moe',label:'Moeda do contrato',type:'select',html:opts(O.tab.moedas,x?.moeda)},reais('vmoe','Valor total nessa moeda',x?.valor_moeda,{req:1}),
+      {id:'modo',label:'Modo de prestação',type:'select',full:1,html:opts(Object.entries(MODOS),x?.modo),hint:'<span id="dmodo"></span>'},
+      {id:'vinc',label:'Vínculo entre quem emite e quem recebe',type:'select',full:1,html:opts(VINCULOS.map((v,k)=>[String(k),v]),x?.vinculo)},
+      {mais:'Fatura, câmbio e outros dados',abre:!!x&&!!(x.fatura||x.contrato_cambio||x.mdic||x.apoio_prestador!='01'||x.apoio_tomador!='01'||x.bens!='1'),campos:[
+        {id:'nfat',label:'Número da fatura (invoice)',value:x?.fatura,attrs:'inputmode="numeric" maxlength="20"',hint:'Só números.'},{id:'ncam',label:'Número do contrato de câmbio',value:x?.contrato_cambio,attrs:'inputmode="numeric" maxlength="20"',hint:'Só números.'},
+        {id:'apop',label:'Apoio à exportação usado por quem emite',type:'select',full:1,html:opts(cod2(APOIO_P),x?.apoio_prestador)},{id:'apot',label:'Apoio à exportação usado por quem recebe',type:'select',full:1,html:opts(cod2(APOIO_T),x?.apoio_tomador)},
+        {id:'bens',label:'Há movimentação temporária de bens?',type:'select',full:1,html:opts(Object.entries(BENS),x?.bens)},{id:'decl',label:'Número da declaração',value:x?.duimp||x?.due,full:1,attrs:'autocomplete="off" maxlength="15"'},
+        {id:'mdic',label:'Mandar a nota também para a Secretaria de Comércio Exterior (MDIC)?',type:'select',full:1,html:opts([['','Não'],['1','Sim']],x?.mdic?'1':'')}]}]},
     {sec:'Valores'},
-    reais('valor','Valor do serviço (R$)',n?.valor,{req:1,attrs:'inputmode="decimal" placeholder="1.500,00"'}),
+    reais('valor','Valor do serviço (R$)',n?.valor,{req:1,attrs:'inputmode="decimal" placeholder="1.500,00"',hint:'<span id="dval"></span>'}),
+    {id:'iss',label:'O ISS é retido por quem recebe?',type:'select',req:1,html:opts(RETIDO,iss),hint:DICA_ISS},
+    {id:'piss',label:'Alíquota do ISS (%)',value:r.aliquota_iss?pct(r.aliquota_iss):'',req:1,attrs:'inputmode="decimal" placeholder="2,00"',hint:'De 1,80% a 5,00%. É a parte do ISS no Simples no mês anterior, e não a alíquota efetiva inteira.'},
     {id:'av',label:'Depois de emitida, avisar quem emite?',type:'select',html:opts([['1','Mandar no WhatsApp'],['','Não mandar']],n&&!n.tel?'':'1')},
-    {mais:'Descontos e impostos retidos',abre:!!(r.iss||r.inss||r.irrf||r.contribuicoes||p?.desconto_incondicionado||p?.desconto_condicionado),campos:[
+    {mais:'Descontos e impostos federais retidos',abre:!!(r.inss||r.irrf||r.contribuicoes||p?.desconto_incondicionado||p?.desconto_condicionado),campos:[
       reais('dinc','Desconto incondicionado (R$)',p?.desconto_incondicionado,{hint:'Dado na hora, sem condição.'}),reais('dcon','Desconto condicionado (R$)',p?.desconto_condicionado,{hint:'Depende de algo, como pagar em dia.'}),
-      {id:'iss',label:'ISS retido por quem recebe?',type:'select',html:opts([['','Não'],['1','Sim']],r.iss?'1':'')},{id:'piss',label:'Alíquota do ISS (%)',value:r.aliquota_iss?pct(r.aliquota_iss):'',attrs:'inputmode="decimal" placeholder="2,00"'},
       reais('inss','INSS retido (R$)',r.inss),reais('irrf','Imposto de renda retido (R$)',r.irrf),reais('contr','PIS, COFINS e CSLL retidos, somados (R$)',r.contribuicoes)]},
     {mais:'Informações complementares',abre:!!(p?.info_complementar||p?.documento_tecnico||p?.documento_referencia||p?.pedido_compra||p?.tomador_im),campos:[
       {id:'info',label:'Texto livre',type:'textarea',value:p?.info_complementar,full:1,attrs:'maxlength="2000"'},
       {id:'ped',label:'Pedido ou ordem de compra',value:p?.pedido_compra,attrs:'maxlength="60"'},{id:'ref',label:'Contrato ou documento de referência',value:p?.documento_referencia,attrs:'maxlength="255"'},
       {id:'tec',label:'ART, RRT ou outro documento técnico',value:p?.documento_tecnico,attrs:'maxlength="40"'},{id:'imt',label:'Inscrição municipal de quem recebe',value:p?.tomador_im,attrs:'maxlength="15"'}]}
   ],async v=>{
-    const c=achada,doc=dig(v.doc),valor=num(v.valor),foco=(k,m)=>{$('#f_'+k).focus();throw new Error(m)},cod=v.serv=='+'?outro:v.serv;
+    const c=achada,f=!!v.ond,l=!!v.lug,doc=f?v.nif:dig(v.doc),valor=num(v.valor),foco=(k,m)=>{$('#f_'+k).focus();throw new Error(m)},cod=v.serv=='+'?outro:v.serv;
     const vd=(k,nome)=>{if(!v[k])return null;const x=num(v[k]);if(!(x>=0))foco(k,`${nome}: escreva um valor, por exemplo 150,00.`);return x?x.toFixed(2):null};
     if(!c)foco('emi','Escolha uma empresa que esteja em Clientes: digite o CNPJ dela.');
     if(!c.certificado&&modo!='manual')throw new Error(`Falta o certificado A1 de ${c.razao_social}. Coloque em Clientes, Colocar A1.`);
     if(c.regime=='simples_nacional'&&!c.aliquota_simples&&!v.aliq)foco('aliq','Preencha a alíquota efetiva do Simples desta empresa.');
-    if(!(doc.length==14?cnpjOk(doc):cpfOk(doc)))foco('doc','O CNPJ ou CPF de quem recebe está inválido.');
+    if(f&&!doc&&!v.snif)foco('nif','Preencha o número fiscal de quem recebe ou diga por que não tem.');
+    if(!f&&!(doc.length==14?cnpjOk(doc):cpfOk(doc)))foco('doc','O CNPJ ou CPF de quem recebe está inválido.');
     if(!cod)foco('outro','Escolha o serviço que foi prestado.');
     if(!v.desc)foco('desc','Escreva a descrição do serviço.');
     if(!(valor>0))foco('valor','Informe um valor maior que zero.');
-    const end=[v.cep,v.rua,v.num,v.bai,v.tcid].some(Boolean)?{cep:dig(v.cep),municipio_ibge:ibgeDe('tcid','a cidade de quem recebe'),logradouro:v.rua,numero:v.num,complemento:v.cpl,bairro:v.bai}:null;
-    const q=await post(n?`/pedidos/${n.id}/editar`:'/notas',{telefone:c.telefone,cnpj:c.cnpj,aliquota_simples:c.aliquota_simples?'':v.aliq,tomador_documento:doc,tomador_nome:v.nome,tomador_email:v.email,tomador_telefone:v.fone,tomador_im:v.imt,tomador_endereco:end,
-      servico:cod,nbs:v.nbs,municipio_prestacao:ibgeDe('mun','a cidade onde o serviço foi prestado'),descricao:v.desc,info_complementar:v.info,documento_tecnico:v.tec,documento_referencia:v.ref,pedido_compra:v.ped,
+    if((f||l)&&!v.nbs)foco('nbs','Nota com o exterior precisa da NBS. Escolha o tipo do serviço na lista.');
+    if(f&&!v.rua)foco('rua','Preencha a rua de quem recebe. No exterior o governo exige o endereço.');
+    const rua={logradouro:v.rua,numero:v.num,complemento:v.cpl,bairro:v.bai},retem=!$('#f_iss').disabled&&v.iss=='1',so=(k,nome)=>{if(/\D/.test(v[k]))foco(k,`${nome}: escreva só números.`);return v[k]};
+    const end=f?{...rua,numero:v.num||'S/N',bairro:v.bai||'Não se aplica',cep:v.post,pais:codDe('pais','o país de quem recebe'),cidade:v.ecid,estado:v.est}
+      :[v.cep,v.rua,v.num,v.bai,v.tcid].some(Boolean)?{...rua,cep:dig(v.cep),municipio_ibge:codDe('tcid','a cidade de quem recebe')}:null;
+    const ext=!f&&!l?null:{exportacao:v.res=='1',pais_resultado:v.res=='1'&&!l?codDe('pres','o país onde ficou o resultado'):'',moeda:v.moe,valor_moeda:vd('vmoe','Valor na moeda')||foco('vmoe','Informe o valor na moeda do contrato.'),modo:v.modo,vinculo:v.vinc,
+      fatura:so('nfat','Número da fatura'),contrato_cambio:so('ncam','Contrato de câmbio'),apoio_prestador:v.apop,apoio_tomador:v.apot,bens:v.bens,duimp:v.bens=='2'?v.decl:'',due:v.bens=='3'?v.decl:'',mdic:!!v.mdic};
+    const q=await post(n?`/pedidos/${n.id}/editar`:'/notas',{telefone:c.telefone,cnpj:c.cnpj,aliquota_simples:c.aliquota_simples?'':v.aliq,tomador_documento:doc,tomador_sem_nif:f&&!doc?v.snif:'',tomador_nome:v.nome,tomador_email:v.email,tomador_telefone:v.fone,tomador_im:v.imt,tomador_endereco:end,
+      servico:cod,nbs:v.nbs,municipio_prestacao:l?'':codDe('mun','a cidade onde o serviço foi prestado'),pais_prestacao:l?codDe('pser','o país onde o serviço foi prestado'):'',exterior:ext,descricao:v.desc,info_complementar:v.info,documento_tecnico:v.tec,documento_referencia:v.ref,pedido_compra:v.ped,
       valor:valor.toFixed(2),desconto_incondicionado:vd('dinc','Desconto'),desconto_condicionado:vd('dcon','Desconto'),
-      retencoes:{iss:!!v.iss,aliquota_iss:v.iss?vd('piss','Alíquota do ISS'):null,inss:vd('inss','INSS'),irrf:vd('irrf','Imposto de renda'),contribuicoes:vd('contr','PIS, COFINS e CSLL')},competencia:v.comp,avisar:!!v.av});
+      retencoes:{iss:$('#f_iss').disabled?null:retem,aliquota_iss:retem?vd('piss','Alíquota do ISS'):null,inss:f?null:vd('inss','INSS'),irrf:f?null:vd('irrf','Imposto de renda'),contribuicoes:f?null:vd('contr','PIS, COFINS e CSLL')},competencia:v.comp,avisar:!!v.av});
     F.nota='aguardando_aprovacao';location.hash='#notas';return ()=>aprovar(q.id);
   },{ok:'Conferir',wide:true,extra:em?`<p class="hint" style="margin-top:14px"><b>Como vai sair:</b> ${em[0].toLowerCase()}. ${em[1]}</p>`:''});
   let outro='',servAntes=n?.serv||'';
-  const campo=$('#f_emi'),aviso=$('#emp'),ruim=t=>`<span style="color:var(--r)">${t}</span>`,tira=(k,x)=>$('#f_'+k).parentElement.hidden=x;
-  const porMun=cidade('mun',p?.municipio_prestacao||''),porTcid=cidade('tcid',e?.municipio_ibge||'');
-  const verNbs=cod=>{const s=achada?.servicos.find(y=>y.codigo==cod);$('#f_nbs').innerHTML=optNbs(cod,(n&&cod==n.serv&&p.servico.nbs)||s?.nbs||nbsDe(cod));tira('nbs',!cod)};
+  const campo=$('#f_emi'),aviso=$('#emp'),ruim=t=>`<span style="color:var(--r)">${t}</span>`,tira=(k,x)=>{const y=$('#f_'+k);y.parentElement.hidden=y.disabled=x};
+  const porMun=cidade('mun',p?.municipio_prestacao||''),porTcid=cidade('tcid',e?.municipio_ibge||''),porPres=pais('pres',x?.pais_resultado||'');
+  pais('pais',e?.pais||'');pais('pser',p?.pais_prestacao||'');
+  const verNbs=cod=>{const s=achada?.servicos.find(y=>y.codigo==cod);$('#f_nbs').innerHTML=optNbs(cod,(n&&cod==n.serv&&p.servico.nbs)||s?.nbs||nbsDe(cod));tira('nbs',!cod);verOnde()};
   const verServ=()=>{const v=$('#f_serv').value;tira('outro',v!='+');if(v!='+')outro='';verNbs(v=='+'?outro:v)};
   const porServ=()=>{
     const l=(achada?.servicos||[]).map(s=>[s.codigo,`${s.nome} (${fmtServ(s.codigo)})`]),k=servAntes;
@@ -1020,12 +1068,26 @@ function ofNota(i,id){
       :ach.length?`Qual destas? ${ach.slice(0,6).map(c=>`<button type="button" class="btn alt sm" data-pick="${O.clientes.indexOf(c)}">${esc(c.razao_social)}</button>`).join(' ')}`
       :d.length>=14?ruim('Esse CNPJ não está em Clientes. Cadastre a empresa primeiro.'):'Não achei nenhuma empresa com esse nome.';
     tira('aliq',!achada||achada.regime!='simples_nacional'||!!achada.aliquota_simples);
-    if(achada!=antes||!$('#f_serv').value){if(antes)servAntes='';porServ();if(achada&&!$('#f_mun').dataset.ibge)porMun(achada.municipio_ibge)}
+    if(achada!=antes||!$('#f_serv').value){if(antes)servAntes='';porServ();if(achada&&!$('#f_mun').dataset.cod)porMun(achada.municipio_ibge)}
   };
   campo.addEventListener('input',ver);
   $('#f').addEventListener('click',ev=>{const b=ev.target.closest('[data-pick],[data-outro]');if(!b)return;ev.preventDefault();if(b.dataset.outro)porOutro(b.dataset.outro);else{campo.value=fmtDoc(O.clientes[b.dataset.pick].cnpj);ver()}});
   $('#f_serv').addEventListener('change',()=>{verServ();if($('#f_serv').value=='+')$('#f_outro').focus()});
-  const verIss=()=>tira('piss',!$('#f_iss').value);verIss();$('#f_iss').addEventListener('change',verIss);
+  /* Mostra só o que vale para onde está quem recebe, onde o serviço foi prestado e o tipo de serviço. */
+  function verOnde(){
+    if(!$('#f_ond'))return;
+    const val=k=>$('#f_'+k).value,f=!!val('ond'),l=!!val('lug'),ext=f||l,cod=val('serv')=='+'?outro:val('serv'),s=O.tab.sv[cod]||{},res=$('#f_res');
+    ['doc','cep','tcid','imt','inss','irrf','contr'].forEach(k=>tira(k,f));['pais','nif','post','ecid','est'].forEach(k=>tira(k,!f));tira('snif',!f||!!val('nif').trim());
+    tira('mun',l);tira('pser',!l);$('#f_num').placeholder=f?'S/N':'';$('#f_bai').placeholder=f?'Não se aplica':'';
+    $('#g_ext').hidden=!ext;['res','moe','vmoe','modo','vinc','nfat','ncam','apop','apot','bens','mdic'].forEach(k=>tira(k,!ext));tira('decl',!ext||val('bens')=='1');
+    const fixo=s.iss_no_local?l?'1':'0':s.iss_do_tomador&&f&&l?'1':'';if(ext&&fixo){res.value=fixo;res.disabled=true}else if(res.dataset.fixo)res.value='';res.dataset.fixo=ext?fixo:'';
+    $('#dres').textContent=fixo?`Neste serviço o ISS segue o lugar ${s.iss_no_local?'onde ele foi prestado':'de quem recebe'}, então a resposta já vem pronta.`:'A lei dispensa o ISS quando quem aproveita o serviço está lá fora. Se ele foi aproveitado aqui, paga ISS mesmo com o cliente no exterior.';
+    $('#dmodo').textContent=val('modo')=='5'?'Ponha nesta nota só a parte que ficou fora do Brasil. A outra parte vai em outra nota.':'';
+    $('#dval').textContent=ext?'Sempre em reais, mesmo com o contrato em outra moeda.':'';
+    const exp=ext&&res.value=='1';tira('pres',!exp||l);if(f&&!$('#f_pres').value)porPres($('#f_pais').dataset.cod);
+    tira('iss',f||exp||achada?.regime=='mei'||cpfOk(dig(val('doc'))));tira('piss',$('#f_iss').disabled||val('iss')!='1');
+  }
+  $('#f').addEventListener('change',verOnde);['doc','nif','pais'].forEach(k=>$('#f_'+k).addEventListener('blur',()=>setTimeout(verOnde,160)));
   busca('outro',acharServico,porOutro);
   ver();
   const por=(k,v)=>{if(v)$('#f_'+k).value=v},end=a=>{por('cep',fmtCep(a.cep));por('rua',a.logradouro);por('num',a.numero);$('#f_cpl').value=a.complemento||'';por('bai',a.bairro);porTcid(a.municipio_ibge)};
@@ -1035,21 +1097,25 @@ function ofNota(i,id){
 }
 /* Tudo que vai na nota, para conferir antes de emitir ou para copiar no portal. */
 function resumo(n,portal){
-  const p=n.bruto,c=cliDe(n),e=p.tomador_endereco,r=p.retencoes,l=(t,v)=>v?`<b>${t}:</b> ${esc(v)}<br>`:'',s=O.tab?.sv[n.serv],aliq=c?.aliquota_simples||p.prestador.aliquota_simples;
-  return `${l('Empresa que emite',`${n.prestador} (${fmtDoc(n.cnpj)})`)}${p.prestador.regime=='simples_nacional'?l('Alíquota do Simples',aliq&&pct(aliq)+'%'):''}<br>${l('Quem recebe',`${n.nome} (${fmtDoc(n.doc)})`)}${e?l('Endereço',`${e.logradouro}, ${e.numero}${e.complemento?', '+e.complemento:''}, ${e.bairro}, ${e.cidade}, CEP ${fmtCep(e.cep)}`):''}${l('E-mail',n.email)}${l('Telefone',p.tomador_telefone&&fone(p.tomador_telefone))}${l('Inscrição municipal',p.tomador_im)}<br>
-    ${l('Serviço',n.serv&&`${fmtServ(n.serv)} ${nomeServ(n)}`)}${l('NBS',p.servico.nbs&&`${p.servico.nbs} ${s?.nbs.find(x=>x[0]==p.servico.nbs)?.[1]||''}`)}${l('Cidade do serviço',p.cidade_prestacao||p.prestador.cidade)}${l('Data do serviço',br(n.comp))}${l('Descrição',n.desc)}<br>
-    ${l('Valor',brl(n.valor))}${p.desconto_incondicionado?l('Desconto incondicionado',brl(p.desconto_incondicionado)):''}${p.desconto_condicionado?l('Desconto condicionado',brl(p.desconto_condicionado)):''}${r.iss?l('ISS retido por quem recebe',pct(r.aliquota_iss)+'%'):''}${r.inss?l('INSS retido',brl(r.inss)):''}${r.irrf?l('Imposto de renda retido',brl(r.irrf)):''}${r.contribuicoes?l('PIS, COFINS e CSLL retidos',brl(r.contribuicoes)):''}
+  const p=n.bruto,c=cliDe(n),e=p.tomador_endereco,r=p.retencoes,x=p.exterior,l=(t,v)=>v?`<b>${t}:</b> ${esc(v)}<br>`:'',s=O.tab?.sv[n.serv],aliq=c?.aliquota_simples||p.prestador.aliquota_simples,pn=k=>O.tab?.pn[k]||k;
+  return `${l('Empresa que emite',`${n.prestador} (${fmtDoc(n.cnpj)})`)}${p.prestador.regime=='simples_nacional'?l('Alíquota do Simples',aliq&&pct(aliq)+'%'):''}<br>${l('Quem recebe',`${n.nome} (${docDe(n)})`)}${e?l('Endereço',`${e.logradouro}, ${e.numero}${e.complemento?', '+e.complemento:''}, ${e.bairro}, ${e.cidade}, ${e.pais?`${e.estado}, ${pn(e.pais)}, código postal ${e.cep}`:'CEP '+fmtCep(e.cep)}`):''}${l('E-mail',n.email)}${l('Telefone',p.tomador_telefone&&foneDe(n))}${l('Inscrição municipal',p.tomador_im)}<br>
+    ${l('Serviço',n.serv&&`${fmtServ(n.serv)} ${nomeServ(n)}`)}${l('NBS',p.servico.nbs&&`${p.servico.nbs} ${s?.nbs.find(x=>x[0]==p.servico.nbs)?.[1]||''}`)}${p.pais_prestacao?l('País onde o serviço foi prestado',pn(p.pais_prestacao)):l('Cidade do serviço',p.cidade_prestacao||p.prestador.cidade)}${l('Data do serviço',br(n.comp))}${l('Descrição',n.desc)}<br>
+    ${l('Valor',brl(n.valor))}${p.desconto_incondicionado?l('Desconto incondicionado',brl(p.desconto_incondicionado)):''}${p.desconto_condicionado?l('Desconto condicionado',brl(p.desconto_condicionado)):''}${r.inss?l('INSS retido',brl(r.inss)):''}${r.irrf?l('Imposto de renda retido',brl(r.irrf)):''}${r.contribuicoes?l('PIS, COFINS e CSLL retidos',brl(r.contribuicoes)):''}
+    <span class="fixo">${l('Tributação do ISS',x?.exportacao?'Exportação de serviço, sem ISS':'Operação tributável')}${x?.pais_resultado?l('País do resultado',pn(x.pais_resultado)):''}${l('ISS retido por quem recebe',r.iss?`Sim, alíquota de ${pct(r.aliquota_iss)}%`:r.iss==null&&podeReter(n)?/aguardando|erro/.test(n.status)?portal?'confira com o contador':'falta responder':'':'Não')}${l('Regime especial de tributação','Nenhum')}${l('Exigibilidade suspensa','Não')}${l('Benefício municipal','Nenhum')}${/aguardando|erro/.test(n.status)?`<small>${portal?'Marque assim no portal. Se esta nota precisa de outra opção, confira antes com o contador.':'Regime especial, exigibilidade e benefício saem sempre assim. Se esta nota precisa de outra opção, emita pelo portal.'}</small>`:''}</span>
+    ${x?`<span class="fixo">${l('Valor na moeda do contrato',`${Number(x.valor_moeda).toLocaleString('pt-BR',{minimumFractionDigits:2})}, ${O.tab?.moe[x.moeda]||x.moeda}`)}${l('Modo de prestação',MODOS[x.modo])}${l('Vínculo entre as empresas',VINCULOS[x.vinculo])}${l('Fatura',x.fatura)}${l('Contrato de câmbio',x.contrato_cambio)}${l('Apoio à exportação, quem emite',APOIO_P[x.apoio_prestador-1])}${l('Apoio à exportação, quem recebe',APOIO_T[x.apoio_tomador-1])}${l('Movimentação temporária de bens',BENS[x.bens]+(x.duimp||x.due?`, nº ${x.duimp||x.due}`:''))}${l('Mandar ao MDIC',x.mdic?'Sim':'Não')}</span>`:''}
     ${l('Informações complementares',p.info_complementar)}${l('Pedido de compra',p.pedido_compra)}${l('Documento de referência',p.documento_referencia)}${l('Documento técnico',p.documento_tecnico)}${n.tel?l('WhatsApp',fone(n.tel)):''}`;
 }
 function ofAprovar(id){
   const n=notas().find(x=>x.id==id),vale=SRV.status.emissao=='producao';
   if(faltaNota(n))return ofNota(null,id);
   const testou=notas().some(x=>x.cnpj==n.cnpj&&/emitida|cancelada/.test(x.status)&&x.amb=='producao_restrita');
-  formSrv('Conferir e emitir',[],async()=>{
-    toast('Emitindo…');const r=await post(`/pedidos/${id}/aprovar`,{funcionario:pessoa(S.eu)});
+  const pergunta=n.bruto.retencoes.iss==null&&podeReter(n);
+  formSrv('Conferir e emitir',pergunta?[{id:'iss',label:'O ISS é retido por quem recebe?',type:'select',req:1,full:1,html:opts(RETIDO),hint:DICA_ISS}]:[],async()=>{
+    toast('Emitindo…');const r=await post(`/pedidos/${id}/aprovar`,{funcionario:pessoa(S.eu),iss_nao_retido:pergunta});
     F.nota=r.status;return r.status=='emitida'?(r.aviso_falhou?'Nota emitida, mas o aviso não chegou ao cliente.':'Nota emitida.'):'A nota não saiu. Veja o motivo em Com erro.';
   },{ok:vale?'Aprovar e emitir':'Aprovar e emitir em teste',intro:`${resumo(n)}<br>${vale?(testou?'Esta nota tem valor fiscal.':'<b style="color:var(--r)">Esta empresa ainda não teve nota de teste aceita.</b> Esta nota tem valor fiscal.'):'Esta nota é um teste, sem valor fiscal.'}`,
     extra:`<div class="row" style="margin-top:14px"><button type="button" class="btn alt sm" data-ofedit="${id}">Corrigir algum dado</button></div>`});
+  if(pergunta)$('#f_iss').addEventListener('change',e=>{if(e.target.value=='1'){$('#dlg').close();ofNota(null,id,{iss:'1'});toast('Preencha a alíquota do ISS retido e o endereço de quem recebe.');$('#f_piss').focus()}});
 }
 function ofRegistrar(id){
   const n=notas().find(x=>x.id==id);
@@ -1057,7 +1123,7 @@ function ofRegistrar(id){
     const ch=v.chave.replace(/\s/g,'');if(ch&&!chaveOk(ch))throw new Error('A chave tem 50 letras e números. Confira ou deixe em branco.');
     const f=$('#f_pdf').files[0],r=await post(`/pedidos/${id}/registrar`,{funcionario:pessoa(S.eu),chave:ch,pdf_b64:f?await lerArquivo(f):''});
     F.nota='emitida';return r.aviso_falhou?'Nota registrada, mas o aviso não chegou ao cliente.':'Nota registrada.'+(n.tel?' O cliente já recebeu no WhatsApp.':'');
-  },{ok:'Já emiti, registrar',intro:`Emita no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com estes dados e cole a chave.<br><br>${resumo(n)}`});
+  },{ok:'Já emiti, registrar',intro:`Emita no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com estes dados e cole a chave.<br><br>${resumo(n,1)}`});
 }
 function ofVer(id){
   const n=notas().find(x=>x.id==id),d=$('#dlg'),c=n.canc,l=(t,v)=>v?`<b>${t}:</b> ${v}<br>`:'';

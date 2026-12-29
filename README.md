@@ -87,7 +87,7 @@ A DPS sai no leiaute 1.02 (NT 009), o único aceito na produção restrita desde
 endereço próprio (`https://sefin.nfse.gov.br/v2`). O grupo `IBSCBS` só vai na nota de quem não é do Simples: para o
 Simples ele passa a ser obrigatório em 2027. Antes disso, ligar em `app/dps.py` e rever CST, `cClassTrib` e `cIndOp`.
 
-Os serviços, as NBS e os municípios vêm das tabelas oficiais, em `app/tabelas_oficiais/` (refeitas por `gerar.py`).
+Os serviços, as NBS, os municípios e os países vêm das tabelas oficiais, em `app/tabelas_oficiais/` (refeitas por `gerar.py`).
 Os testes validam a DPS contra os esquemas oficiais do governo, em `tests/xsd/`.
 
 ## Rodar
@@ -159,7 +159,16 @@ No cadastro do cliente, o CNPJ traz razão social, cidade, regime e os serviços
 confirma o serviço na lista nacional (com a NBS) e preenche a alíquota efetiva do Simples. A nota tem os mesmos campos do
 Emissor Nacional: quem recebe com endereço, serviço, NBS, cidade da prestação, descontos, retenções e informações
 complementares. Pedido recusado pelo governo volta com o motivo e o botão **Corrigir**.
-Ainda não saem por aqui, e sim pelo portal: serviços que exigem dados de obra ou de evento e empresas fora do Simples.
+Quando quem recebe é uma empresa, a equipe precisa responder se o ISS é retido: nada vem marcado, nem no pedido do WhatsApp.
+A conferência mostra também o que sai sempre igual (regime especial, exigibilidade suspensa e benefício municipal).
+
+**Nota com o exterior:** a equipe diz se quem recebe está fora do Brasil e se o serviço foi prestado lá. Aparecem então o
+número fiscal do cliente (NIF), o endereço de fora, a moeda e os outros dados de comércio exterior que o governo exige. A
+equipe responde onde ficou o resultado do serviço: fora do Brasil é exportação, sem ISS; aqui, paga ISS normalmente. O painel
+recusa antes o que o governo recusaria. Pelo WhatsApp, o cliente responde "exterior" e a equipe completa.
+
+Ainda não saem por aqui, e sim pelo portal: serviços que exigem dados de obra ou de evento, ISS retido por intermediário,
+imunidade, benefício municipal e empresas fora do Simples.
 
 O pedido chega pelo WhatsApp ou pelo botão **Emitir nota fiscal**, e só sai depois que alguém aprova. Há três modos:
 pelo portal (a equipe emite no Emissor Nacional e registra a chave e o PDF), automática em teste (produção restrita) e
@@ -170,9 +179,9 @@ ambiente em que a nota saiu e só marca **Cancelada** depois que o governo confi
 cliente é avisado no WhatsApp. O prazo e o valor máximo são de cada prefeitura: fora deles, a nota continua valendo e o
 painel manda pedir análise fiscal no Emissor Nacional. O painel ainda não substitui notas nem abre essa análise.
 
-`robo.py` liga com o Windows, reabre o túnel quando ele cai, recadastra o endereço na Z-API, avisa no painel se o
-celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O registro fica em `dados/robo.log`,
-sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
+`robo.py` liga com o Windows, mantém o mesmo túnel quando o robô é atualizado ou cai e abre outro se preciso, recadastra o
+endereço na Z-API, avisa no painel se o celular saiu da conexão e guarda uma cópia diária dos pedidos em `dados/copias`. O
+registro fica em `dados/robo.log`, sem chaves. O computador precisa ficar ligado e com o usuário dentro do Windows.
 Só um computador por vez pode ter o robô ligado no mesmo WhatsApp: antes de instalar em outro, use o atalho
 **Mudar de computador**.
 O workflow `instalador do Windows` instala do zero num Windows limpo e testa tudo isso a cada mudança.

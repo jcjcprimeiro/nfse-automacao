@@ -140,7 +140,9 @@ class Nota:
         mun, cep = self(f"{nac}/cMun"), self(f"{nac}/CEP")
         cep = cep and cep.zfill(8)  # o governo devolve o do emitente sem o zero da frente
         cidade = tabelas.cidade(mun).replace("/", " / ") or junta(self(f"{ext}/xCidade"), self(f"{ext}/xEstProvReg"), self(f"{ext}/cPais"))
-        return {"documento": documento(v["CNPJ"] or v["CPF"] or v["NIF"]), "im": v["IM"], "fone": telefone(v["fone"]),
+        fora = self.no(ext) is not None  # número fiscal e telefone de outro país não seguem o nosso formato
+        return {"documento": documento(v["CNPJ"] or v["CPF"]) or v["NIF"], "im": v["IM"],
+                "fone": f"+{v['fone']}" if fora and v["fone"] else telefone(v["fone"]),
                 "nome": v["xNome"], "email": v["email"], "cidade": cidade,
                 "ibge_cep": junta(mun, f"{cep[:2]}.{cep[2:5]}-{cep[5:]}" if cep else self(f"{ext}/cEndPost")),
                 "endereco": junta(*(self(f"{rua}/{k}") for k in ("xLgr", "nro", "xCpl", "xBairro")), por=", ")}

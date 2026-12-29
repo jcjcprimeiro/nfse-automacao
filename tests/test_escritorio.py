@@ -314,3 +314,65 @@ def test_chave_de_acesso_pode_ter_letras(cli):
     registrar = lambda chave: cli.post(f"/pedidos/{id}/registrar", json={"funcionario": "Ana", "chave": chave})  # noqa: E731
     assert registrar("3" * 49).status_code == registrar("A" * 50).status_code == 422
     assert registrar("3" * 45 + " abcd1").json()["chave_acesso"] == "3" * 45 + "ABCD1"
+
+
+FORA = {"tomador_documento": "12-3456789", "tomador_nome": "Acme Health Inc", "tomador_telefone": "+1 212 555 0100", "nbs": "123019200",
+        "tomador_endereco": {"pais": "US", "cep": "NY 10001", "cidade": "New York", "estado": "New York", "logradouro": "5th Avenue",
+                             "numero": "350", "bairro": "Manhattan"},
+        "exterior": {"exportacao": True, "pais_resultado": "US", "valor_moeda": "900.50"}}
+
+
+def test_nota_para_cliente_no_exterior(cli):
+    cli.post("/clientes", json=EMPRESA)
+    p = cli.post("/notas", json=NOTA | FORA).json()
+    assert (p["tomador_documento"], p["tomador_telefone"], p["cidade_prestacao"]) == ("12-3456789", "12125550100", "São Paulo/SP")
+    assert p["exterior"]["pais_resultado"] == "US" and p["retencoes"]["iss"] is None
+    p = cli.post(f"/pedidos/{p['id']}/editar", json=NOTA | FORA | {"pais_prestacao": "PT", "tomador_documento": "", "tomador_sem_nif": "2"}).json()
+    assert (p["pais_prestacao"], p["municipio_prestacao"], p["exterior"]["pais_resultado"], p["tomador_sem_nif"]) == ("PT", None, "", "2")
+    p = cli.post(f"/pedidos/{p['id']}/editar", json=NOTA).json()  # voltou a ser uma nota comum
+    assert (p["pais_prestacao"], p["exterior"], p["tomador_sem_nif"], p["tomador_endereco"]) == ("", None, "", None)
+
+
+@pytest.mark.parametrize("erro, motivo", [
+    ({"tomador_documento": ""}, "NIF"),
+    ({"tomador_endereco": FORA["tomador_endereco"] | {"estado": " "}}, "incompleto"),
+    ({"tomador_endereco": FORA["tomador_endereco"] | {"pais": "BR"}}, "incompleto"),
+    ({"pais_prestacao": "XX"}, "lista"),
+    ({"exterior": None}, "comércio exterior"),
+    ({"exterior": FORA["exterior"] | {"moeda": "999"}}, "moeda"),
+    ({"exterior": FORA["exterior"] | {"pais_resultado": ""}}, "em que país"),
+    ({"retencoes": {"iss": True, "aliquota_iss": "2"}}, "não retém"),
+])
+def test_nota_para_o_exterior_recusa_dado_errado(cli, erro, motivo):
+    cli.post("/clientes", json=EMPRESA)
+    r = cli.post("/notas", json=NOTA | FORA | erro)
+    assert r.status_code == 422 and motivo in r.json()["detail"]
+
+
+def test_cliente_pede_nota_para_o_exterior_e_a_equipe_completa(cli):
+    cli.post("/clientes", json=EMPRESA)
+    for t in ("emitir nota", "ele é de fora do Brasil", "Acme Health Inc", "4800", "Sessões on-line"):
+        ultima = conversa.responder(TEL, t, cadastro.empresas_do_telefone(TEL))[-1]
+    assert "Acme Health Inc (fora do Brasil)" in ultima
+    conversa.responder(TEL, "confirmar", cadastro.empresas_do_telefone(TEL))
+    p, = cli.get("/pedidos").json()
+    cli.post("/configuracao/emissao", json={"modo": "teste"})
+    r = cli.post(f"/pedidos/{p['id']}/aprovar", json={"funcionario": "Ana"})
+    assert r.status_code == 409 and "no exterior" in r.json()["detail"]
+    assert cli.post(f"/pedidos/{p['id']}/editar", json=NOTA | FORA).json()["tomador_endereco"]["pais"] == "US"
+
+
+def test_so_emite_depois_de_responder_do_iss_retido(cli, tmp_path, monkeypatch):
+    cli.post("/clientes", json=EMPRESA)
+    empresa = {"tomador_documento": "11.444.777/0001-61", "tomador_nome": "Clínica Vida Plena"}
+    assert "ISS é retido" in cli.post("/notas", json=NOTA | empresa).json()["detail"]
+    for t in ("emitir nota", "11.444.777/0001-61", "Clínica Vida Plena", "1500", "Sessões", "confirmar"):
+        conversa.responder(TEL, t, cadastro.empresas_do_telefone(TEL))
+    p, = cli.get("/pedidos").json()
+    cli.post("/certificados", json=a1(tmp_path))
+    cli.post("/configuracao/emissao", json={"modo": "teste"})
+    monkeypatch.setattr("app.emissores.EmissorNacional.emitir", lambda self, p: {"chave": "1" * 50, "xml": "<x/>"})
+    r = cli.post(f"/pedidos/{p['id']}/aprovar", json={"funcionario": "Ana"})
+    assert r.status_code == 409 and "ISS é retido" in r.json()["detail"]
+    r = cli.post(f"/pedidos/{p['id']}/aprovar", json={"funcionario": "Ana", "iss_nao_retido": True}).json()
+    assert r["status"] == "emitida" and r["retencoes"]["iss"] is False

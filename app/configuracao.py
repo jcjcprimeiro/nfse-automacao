@@ -208,8 +208,8 @@ def cep(cep: str):
 
 @router.get("/tabelas")
 def tabelas_oficiais():
-    """Listas para as buscas do painel: serviços nacionais (com NBS) e municípios."""
-    return {"servicos": tabelas.servicos(), "municipios": tabelas.municipios()}
+    """Listas para as buscas do painel: serviços nacionais (com NBS), municípios, países e moedas."""
+    return {"servicos": tabelas.servicos(), "municipios": tabelas.municipios(), "paises": tabelas.paises(), "moedas": tabelas.MOEDAS}
 
 
 @router.post("/clientes")
