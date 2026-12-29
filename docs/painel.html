@@ -920,13 +920,13 @@ const cidade=(campo,ibge)=>deLista(campo,O.tab.cid??=O.tab.municipios.map(m=>[..
 const APELIDOS={US:'eua usa',GB:'inglaterra escocia uk',NL:'holanda',KR:'coreia do sul',AE:'dubai abu dhabi',CZ:'republica tcheca',IE:'irlanda'};
 const pais=(campo,sigla)=>deLista(campo,O.tab.pai??=O.tab.paises.map(p=>[...p,norm(p[1]),APELIDOS[p[0]]]),O.tab.pn,sigla);
 const codDe=(campo,nome)=>{const el=$('#f_'+campo);if(el.value.trim()&&!el.dataset.cod)throw new Error(`Escolha na lista ${nome}.`);return el.dataset.cod||''};
-/* NBS mais parecida com o nome do serviço. Sem parecida, a equipe escolhe. */
+/* Só sugere a NBS quando uma única tem a ver com o nome do serviço. Com várias parecidas, a equipe escolhe. */
 function nbsDe(cod){
   const s=O.tab.sv[cod];if(!s)return '';if(s.nbs.length==1)return s.nbs[0][0];
   const p=x=>norm(x).match(/[a-z]{4,}/g)?.map(y=>y.slice(0,7)).filter(y=>!/^(servico|outros|qualque|naturez|congene|inclusi|classif|subposi|anterio)/.test(y))||[],alvo=p(s.nome);
-  return s.nbs.find(n=>p(n[1]).some(y=>alvo.includes(y)))?.[0]||'';
+  const boas=s.nbs.filter(n=>p(n[1]).some(y=>alvo.includes(y)));return boas.length==1?boas[0][0]:'';
 }
-const optNbs=(cod,sel)=>opts([['','Não informar a NBS'],...(O.tab.sv[cod]?.nbs||[]).map(n=>[n[0],n[1]])],sel);
+const optNbs=(cod,sel)=>opts([['',sel?'Não informar a NBS':'Escolha na lista, ou deixe assim para não informar'],...(O.tab.sv[cod]?.nbs||[]).map(n=>[n[0],n[1]])],sel);
 const camposA1=(req)=>[{id:'arq',label:'Certificado A1 (arquivo .pfx ou .p12)',type:'file',req,attrs:'accept=".pfx,.p12"'},{id:'sen',label:'Senha do certificado',type:'password',req,attrs:'autocomplete="new-password"'}];
 async function mandarA1(cnpj,senha){const f=$('#f_arq').files[0];if(!f)return null;return post('/certificados',{arquivo_b64:await lerArquivo(f),senha,cnpj})}
 const DICA_ALIQ='Valor do último DAS dividido pelo faturamento do mesmo mês. Vai escrita na nota.';
@@ -1049,7 +1049,7 @@ function ofNota(i,id,ja={}){
   const campo=$('#f_emi'),aviso=$('#emp'),ruim=t=>`<span style="color:var(--r)">${t}</span>`,tira=(k,x)=>{const y=$('#f_'+k);y.parentElement.hidden=y.disabled=x};
   const porMun=cidade('mun',p?.municipio_prestacao||''),porTcid=cidade('tcid',e?.municipio_ibge||''),porPres=pais('pres',x?.pais_resultado||'');
   pais('pais',e?.pais||'');pais('pser',p?.pais_prestacao||'');
-  const verNbs=cod=>{const s=achada?.servicos.find(y=>y.codigo==cod);$('#f_nbs').innerHTML=optNbs(cod,(n&&cod==n.serv&&p.servico.nbs)||s?.nbs||nbsDe(cod));tira('nbs',!cod);verOnde()};
+  const verNbs=cod=>{const s=achada?.servicos.find(y=>y.codigo==cod);$('#f_nbs').innerHTML=optNbs(cod,n&&cod==n.serv&&(p.servico.nbs||p.origem=='painel')?p.servico.nbs:s?.nbs||nbsDe(cod));tira('nbs',!cod);verOnde()};
   const verServ=()=>{const v=$('#f_serv').value;tira('outro',v!='+');if(v!='+')outro='';verNbs(v=='+'?outro:v)};
   const porServ=()=>{
     const l=(achada?.servicos||[]).map(s=>[s.codigo,`${s.nome} (${fmtServ(s.codigo)})`]),k=servAntes;
@@ -1099,7 +1099,7 @@ function ofNota(i,id,ja={}){
 function resumo(n,portal){
   const p=n.bruto,c=cliDe(n),e=p.tomador_endereco,r=p.retencoes,x=p.exterior,l=(t,v)=>v?`<b>${t}:</b> ${esc(v)}<br>`:'',s=O.tab?.sv[n.serv],aliq=c?.aliquota_simples||p.prestador.aliquota_simples,pn=k=>O.tab?.pn[k]||k;
   return `${l('Empresa que emite',`${n.prestador} (${fmtDoc(n.cnpj)})`)}${p.prestador.regime=='simples_nacional'?l('Alíquota do Simples',aliq&&pct(aliq)+'%'):''}<br>${l('Quem recebe',`${n.nome} (${docDe(n)})`)}${e?l('Endereço',`${e.logradouro}, ${e.numero}${e.complemento?', '+e.complemento:''}, ${e.bairro}, ${e.cidade}, ${e.pais?`${e.estado}, ${pn(e.pais)}, código postal ${e.cep}`:'CEP '+fmtCep(e.cep)}`):''}${l('E-mail',n.email)}${l('Telefone',p.tomador_telefone&&foneDe(n))}${l('Inscrição municipal',p.tomador_im)}<br>
-    ${l('Serviço',n.serv&&`${fmtServ(n.serv)} ${nomeServ(n)}`)}${l('NBS',p.servico.nbs&&`${p.servico.nbs} ${s?.nbs.find(x=>x[0]==p.servico.nbs)?.[1]||''}`)}${p.pais_prestacao?l('País onde o serviço foi prestado',pn(p.pais_prestacao)):l('Cidade do serviço',p.cidade_prestacao||p.prestador.cidade)}${l('Data do serviço',br(n.comp))}${l('Descrição',n.desc)}<br>
+    ${l('Serviço',n.serv&&`${fmtServ(n.serv)} ${nomeServ(n)}`)}${l('NBS',p.servico.nbs?`${p.servico.nbs} ${s?.nbs.find(x=>x[0]==p.servico.nbs)?.[1]||''}`:s?.nbs.length&&'Não informada')}${p.pais_prestacao?l('País onde o serviço foi prestado',pn(p.pais_prestacao)):l('Cidade do serviço',p.cidade_prestacao||p.prestador.cidade)}${l('Data do serviço',br(n.comp))}${l('Descrição',n.desc)}<br>
     ${l('Valor',brl(n.valor))}${p.desconto_incondicionado?l('Desconto incondicionado',brl(p.desconto_incondicionado)):''}${p.desconto_condicionado?l('Desconto condicionado',brl(p.desconto_condicionado)):''}${r.inss?l('INSS retido',brl(r.inss)):''}${r.irrf?l('Imposto de renda retido',brl(r.irrf)):''}${r.contribuicoes?l('PIS, COFINS e CSLL retidos',brl(r.contribuicoes)):''}
     <span class="fixo">${l('Tributação do ISS',x?.exportacao?'Exportação de serviço, sem ISS':'Operação tributável')}${x?.pais_resultado?l('País do resultado',pn(x.pais_resultado)):''}${l('ISS retido por quem recebe',r.iss?`Sim, alíquota de ${pct(r.aliquota_iss)}%`:r.iss==null&&podeReter(n)?/aguardando|erro/.test(n.status)?portal?'confira com o contador':'falta responder':'':'Não')}${l('Regime especial de tributação','Nenhum')}${l('Exigibilidade suspensa','Não')}${l('Benefício municipal','Nenhum')}${/aguardando|erro/.test(n.status)?`<small>${portal?'Marque assim no portal. Se esta nota precisa de outra opção, confira antes com o contador.':'Regime especial, exigibilidade e benefício saem sempre assim. Se esta nota precisa de outra opção, emita pelo portal.'}</small>`:''}</span>
     ${x?`<span class="fixo">${l('Valor na moeda do contrato',`${Number(x.valor_moeda).toLocaleString('pt-BR',{minimumFractionDigits:2})}, ${O.tab?.moe[x.moeda]||x.moeda}`)}${l('Modo de prestação',MODOS[x.modo])}${l('Vínculo entre as empresas',VINCULOS[x.vinculo])}${l('Fatura',x.fatura)}${l('Contrato de câmbio',x.contrato_cambio)}${l('Apoio à exportação, quem emite',APOIO_P[x.apoio_prestador-1])}${l('Apoio à exportação, quem recebe',APOIO_T[x.apoio_tomador-1])}${l('Movimentação temporária de bens',BENS[x.bens]+(x.duimp||x.due?`, nº ${x.duimp||x.due}`:''))}${l('Mandar ao MDIC',x.mdic?'Sim':'Não')}</span>`:''}

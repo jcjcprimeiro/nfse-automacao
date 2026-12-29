@@ -96,7 +96,7 @@ class NotaDoPainel(BaseModel):
     tomador_im: str = ""
     tomador_endereco: Endereco | None = None
     servico: str
-    nbs: str = ""
+    nbs: str | None = None  # None: usa a do cadastro. Vazia: a equipe escolheu não informar
     municipio_prestacao: str = ""  # vazio = cidade da empresa que emite
     pais_prestacao: str = ""
     exterior: ComercioExterior | None = None
@@ -183,7 +183,7 @@ def _montar(n: NotaDoPainel) -> Pedido:
              "Preencha a alíquota efetiva do Simples desta empresa.")
     antigo = next((s for s in empresa.servicos if s.codigo == servico.codigo), None)
     if antigo:
-        servico = antigo.model_copy(update={"nbs": servico.nbs or antigo.nbs})
+        servico = antigo.model_copy(update={"nbs": antigo.nbs if n.nbs is None else servico.nbs})
     oficial = cadastro.SERVICOS.get(servico.codigo)
     p = Pedido(
         prestador=empresa.model_copy(update={"aliquota_simples": aliquota}), tomador_documento=doc,

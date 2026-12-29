@@ -177,6 +177,13 @@ def test_cliente_antigo_completa_na_propria_nota(cli):
     assert c["aliquota_simples"] == "6.00" and c["servicos"] == [{"codigo": "040802", "nome": "Fisioterapia", "nbs": "123019200"}]
 
 
+@pytest.mark.parametrize("nbs,sai", [({}, "123019200"), ({"nbs": ""}, ""), ({"nbs": "123019300"}, "123019300")])
+def test_nbs_da_nota_e_a_que_a_equipe_escolheu(cli, nbs, sai):
+    """A do cadastro só entra quando a nota não diz nada sobre a NBS."""
+    assert cli.post("/clientes", json=EMPRESA).json()["servicos"][0]["nbs"] == "123019200"
+    assert cli.post("/notas", json={k: v for k, v in NOTA.items() if k != "nbs"} | nbs).json()["servico"]["nbs"] == sai
+
+
 def test_cliente_sem_servico_pede_pelo_whatsapp_e_a_equipe_completa(cli):
     quem = antigo(cli)
     empresas = cadastro.empresas_do_telefone(quem["telefone"])
