@@ -28,8 +28,8 @@ pessoal, contábil e societário. Funciona em simulação no navegador ou conect
 2. **Aprovação** (`GET /fila`, `POST /pedidos/{id}/aprovar` ou `/devolver`).
 3. **Emissão**: `app/dps.py` monta a DPS, `app/assinatura.py` assina (XMLDSig sem prefixo),
    `app/sefin.py` compacta (GZip + Base64) e envia por mTLS para `POST /nfse`.
-4. **Entrega**: DANFSe em PDF gerado a partir do XML autorizado (a rota oficial de DANFSe foi
-   suspensa; leiaute na NT 008). *A fazer.*
+4. **Entrega**: `app/danfse.py` monta o DANFSe em PDF a partir do XML autorizado e o robô manda no WhatsApp.
+   O governo suspendeu a API do PDF em 03/08/2026; o modelo é o DANFSe v2.1 da NT 008, versão 1.03.01, de 15/12/2026.
 
 ## Canais de pedido
 
@@ -56,7 +56,7 @@ Demonstrações automáticas: [WhatsApp](https://jcjcprimeiro.github.io/nfse-aut
 O cliente escreve "emitir nota" no WhatsApp do escritório e recebe um botão que abre um
 formulário nativo (WhatsApp Flows, definido em `app/whatsapp/flow_pedido_nota.json`, Flow JSON 7.3).
 As respostas chegam ao webhook como `nfm_reply` e viram um pedido na fila. Depois da aprovação,
-a nota volta pela conversa (XML agora; PDF quando o DANFSe estiver pronto).
+a nota volta pela conversa em PDF (e em XML, se o cadastro do cliente pedir).
 
 - O telefone identifica o cliente (`app/cadastro.py`). Número desconhecido vai para atendimento humano.
 - O webhook confere a assinatura `X-Hub-Signature-256` da Meta.
@@ -186,5 +186,5 @@ Os arquivos ficam numa pasta segura do servidor (`CERT_A1_PASTA`), nunca no repo
 
 - Emitir uma nota aceita na produção restrita com o certificado A1 real da empresa.
 - Guardar certificados A1 em cofre (nunca no repositório; `.gitignore` já bloqueia `.pfx`).
-- Gerar o DANFSe e enviar por e-mail/WhatsApp.
+- Marca d'água de nota cancelada ou substituída no PDF, quando o painel passar a cancelar notas.
 - Integrar com o ERP do escritório.

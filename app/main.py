@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from comum import cnpj_valido, cpf_valido
 
-from . import acesso, arquivos, cadastro, config, configuracao, dps, emissores, fila, tabelas
+from . import acesso, arquivos, cadastro, config, configuracao, danfse, dps, emissores, fila, tabelas
 from .certificados import CofreCertificados
 from .modelos import Endereco, Pedido, Prestador, Retencoes, Servico, Status
 from .whatsapp import webhook
@@ -108,7 +108,7 @@ class NotaDoPainel(BaseModel):
 
 
 class Arquivo(BaseModel):
-    pdf_b64: str
+    pdf_b64: str = ""  # vazio = manda o PDF que já está guardado
 
 
 class Devolucao(BaseModel):
@@ -260,9 +260,21 @@ def aprovar(id: int, a: Aprovacao):
         p.chave_acesso, p.xml_nfse, p.status = r["chave"], r["xml"], Status.emitida
     except Exception as e:  # registra e devolve para o escritório tratar
         p.status, p.motivo, p.sem_resposta = Status.erro, str(e), isinstance(e, emissores.SemResposta)
-    fila.salvar(p)
-    # TODO: gerar DANFSe (PDF) a partir do XML autorizado, leiaute da NT 008
+    fila.salvar(p)  # antes do PDF: a nota já existe no governo e não pode se perder
+    _montar_pdf(p)
     return _avisar(p)
+
+
+def _montar_pdf(p: Pedido) -> None:
+    """PDF oficial a partir do XML que o governo devolveu. Se falhar, a nota vale do mesmo jeito e o painel avisa."""
+    if p.status != Status.emitida or p.tem_pdf or not p.xml_nfse or p.ambiente == "simulado":
+        return
+    try:
+        arquivos.guardar_pdf(p.id, danfse.gerar(p.xml_nfse))
+        p.tem_pdf = True
+        fila.salvar(p)
+    except Exception:
+        log.exception("O PDF do pedido %s não foi montado", p.id)
 
 
 @app.post("/pedidos/{id}/registrar", response_model=Pedido)
@@ -292,12 +304,15 @@ def _guardar_pdf(p: Pedido, b64: str) -> None:
 
 @app.post("/pedidos/{id}/pdf", response_model=Pedido)
 def enviar_pdf(id: int, a: Arquivo):
-    """Junta o PDF a uma nota já emitida e manda para o cliente pelo WhatsApp."""
+    """Manda ao cliente, pelo WhatsApp, o PDF de uma nota já emitida: o guardado ou um que a equipe escolheu."""
     p = _pegar(id)
     if p.status != Status.emitida or p.teste:
         raise HTTPException(409, "Só dá para enviar o PDF de uma nota emitida de verdade.")
-    _guardar_pdf(p, a.pdf_b64)
-    fila.salvar(p)
+    if a.pdf_b64:
+        _guardar_pdf(p, a.pdf_b64)
+        fila.salvar(p)
+    elif not p.tem_pdf:
+        raise HTTPException(422, "Escolha o arquivo PDF da nota.")
     if p.telefone_whatsapp:
         try:
             webhook.canal().enviar_documento(p.telefone_whatsapp, f"NFS-e-{p.id}.pdf", arquivos.ler_pdf(p.id),
@@ -325,3 +340,7 @@ def devolver(id: int, d: Devolucao):
         p.status, p.motivo = Status.devolvida, d.motivo
         fila.salvar(p)
     return _avisar(p)
+
+
+for _p in list(fila.PEDIDOS.values()):  # notas que saíram antes de o programa montar o PDF
+    _montar_pdf(_p)

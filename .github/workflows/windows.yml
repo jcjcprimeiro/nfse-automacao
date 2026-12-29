@@ -1,7 +1,7 @@
 name: instalador do Windows
 on:
   push:
-    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, tests/test_assinatura.py, tests/conferir_assinatura.ps1, .github/workflows/windows.yml]
+    paths: [robo.py, ensaio.py, comum.py, "app/**", "windows/**", requirements.txt, tests/instalacao_windows.py, tests/zapi_falsa.py, tests/test_assinatura.py, tests/test_danfse.py, tests/conferir_assinatura.ps1, .github/workflows/windows.yml]
   workflow_dispatch:
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
@@ -32,6 +32,6 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -r requirements.txt
       - run: mkdir assinadas
-      - run: pytest -q tests/test_assinatura.py tests/test_dps.py tests/test_sefin.py
+      - run: pytest -q tests/test_assinatura.py tests/test_dps.py tests/test_sefin.py tests/test_danfse.py
       - shell: powershell
         run: ./tests/conferir_assinatura.ps1 assinadas

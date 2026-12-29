@@ -161,6 +161,7 @@ class Cliente(BaseModel):
     aliquota_simples: str = ""
     inscricao_municipal: str = ""
     servicos: list[dict] = []  # [{"codigo", "nome", "nbs"}]; o primeiro já vem escolhido na nota
+    enviar_xml: bool = False
     antes: dict | None = None  # {"telefone", "cnpj"} do cadastro que está sendo editado
 
 

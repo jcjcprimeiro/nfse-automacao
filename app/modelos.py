@@ -38,6 +38,7 @@ class Prestador(BaseModel):
     inscricao_municipal: str | None = None
     cidade: str = ""  # só para mostrar na tela
     servicos: list[ServicoCliente] = []
+    enviar_xml: bool = False  # além do PDF, manda o XML no WhatsApp: só interessa a quem usa sistema
 
 
 class Servico(BaseModel):

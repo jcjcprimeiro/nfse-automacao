@@ -203,22 +203,24 @@ def avisar_emissao(p: Pedido) -> None:
     if not tel or (p.origem != "whatsapp" and p.status.value != "emitida"):
         return
     if p.status.value == "emitida":
+        pdf = arquivos.ler_pdf(p.id) if p.tem_pdf else None
         if p.teste:
             if p.origem != "whatsapp":
                 return  # teste feito pela equipe: o cliente não pediu nada e não deve receber mensagem
             canal().enviar_texto(tel, f"TESTE, sem valor fiscal: o pedido nº {p.id} passou por todo o fluxo. "
                                       "Nenhuma nota de verdade foi emitida.")
-            if p.xml_nfse:
+            if pdf:
+                canal().enviar_documento(tel, f"TESTE-{p.id}.pdf", pdf, "application/pdf")
+            elif p.xml_nfse:
                 canal().enviar_documento(tel, f"TESTE-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
             return
         chave = f"\nChave: {p.chave_acesso}\nPara consultar e baixar: {CONSULTA}{p.chave_acesso}" if p.chave_acesso else ""
-        pdf = arquivos.ler_pdf(p.id) if p.tem_pdf else None
-        falta = "" if pdf or p.xml_nfse else "\nA equipe já envia o PDF por aqui."
+        falta = "" if pdf else "\nA equipe já envia o PDF por aqui."
         canal().enviar_texto(tel, f"Sua nota fiscal foi emitida (pedido nº {p.id}).\n{p.prestador.razao_social} para "
                                   f"{p.tomador_nome}.{chave}{falta}")
         if pdf:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.pdf", pdf, "application/pdf")
-        if p.xml_nfse:
+        if p.xml_nfse and p.prestador.enviar_xml:
             canal().enviar_documento(tel, f"NFS-e-{p.id}.xml", p.xml_nfse.encode(), "text/xml")
     elif p.status.value == "devolvida":
         canal().enviar_texto(tel, f"Não foi possível emitir a nota do pedido nº {p.id}: {p.motivo}. "

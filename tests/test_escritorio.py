@@ -220,6 +220,7 @@ class SefinFalsa:
     enviados: list = []
     ja_saiu: str | None = None
     hora = None
+    xml = "<NFSe/>"
 
     def __init__(self, url, chave, cert):
         self.url = url
@@ -228,7 +229,7 @@ class SefinFalsa:
         return SefinFalsa.ja_saiu
 
     def consultar(self, chave):
-        return {"chave": chave, "xml": "<NFSe/>", "bruto": {}}
+        return {"chave": chave, "xml": SefinFalsa.xml, "bruto": {}}
 
     def emitir(self, xml):
         import httpx
@@ -262,3 +263,46 @@ def test_aprovar_acha_o_a1_emite_em_teste_e_nao_duplica(cli, tmp_path, monkeypat
     assert cli.post("/configuracao/emissao", json={"modo": "producao"}).status_code == 422
     r = cli.post("/configuracao/emissao", json={"modo": "producao", "confirmacao": "valendo"})
     assert r.json()["emissao"] == "producao"
+
+
+@pytest.fixture
+def valendo(cli, tmp_path, monkeypatch, pedido):
+    """Aprova uma nota de verdade e devolve o pedido; o governo é de mentira."""
+    from app import sefin
+    from tests.nota_autorizada import nfse
+    monkeypatch.setattr(sefin, "ClienteSefin", SefinFalsa)
+    monkeypatch.setattr(SefinFalsa, "ja_saiu", "9" * 50)
+    monkeypatch.setattr(SefinFalsa, "xml", nfse(pedido, "1"))
+
+    def aprovar(**cliente):
+        cli.post("/clientes", json=EMPRESA | cliente)
+        cli.post("/certificados", json=a1(tmp_path))
+        for k, v in {"EMISSAO_MODO": "automatica", "NFSE_AMBIENTE": "producao", "PERMITIR_PRODUCAO": "sim"}.items():
+            monkeypatch.setenv(k, v)
+        id = cli.post("/notas", json=NOTA).json()["id"]
+        return cli.post(f"/pedidos/{id}/aprovar", json={"funcionario": "Ana"}).json()
+    return aprovar
+
+
+def test_nota_aprovada_vai_em_pdf_para_o_cliente(cli, valendo):
+    p = valendo()
+    assert p["status"] == "emitida" and not p["teste"] and p["tem_pdf"]
+    texto, documento = enviadas()
+    assert "equipe já envia" not in texto[2] and documento == ("documento", TEL, f"NFS-e-{p['id']}.pdf")  # só o PDF
+    assert cli.get(f"/pedidos/{p['id']}/pdf").content.startswith(b"%PDF")
+    assert cli.post(f"/pedidos/{p['id']}/pdf", json={}).status_code == 200  # manda de novo o que está guardado
+    assert enviadas()[2] == documento
+
+
+def test_cliente_que_usa_sistema_recebe_tambem_o_xml(cli, valendo):
+    valendo(enviar_xml=True)
+    assert [d[2].rsplit(".")[-1] for d in enviadas()[1:]] == ["pdf", "xml"]
+
+
+def test_sem_pdf_a_nota_continua_valendo_e_a_equipe_manda_o_do_portal(cli, valendo, monkeypatch):
+    monkeypatch.setattr(SefinFalsa, "xml", "<NFSe/>")
+    p = valendo()
+    assert p["status"] == "emitida" and not p["tem_pdf"] and not p["aviso_falhou"]
+    (_, _, texto), = enviadas()
+    assert "9" * 50 in texto and "equipe já envia o PDF" in texto
+    assert cli.post(f"/pedidos/{p['id']}/pdf", json={}).status_code == 422
